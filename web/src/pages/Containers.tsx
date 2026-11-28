@@ -326,8 +326,8 @@ function CloneCt({ ct, onClose }: { ct: Ct; onClose: () => void }) {
 function DeleteCt({ ct, onClose, after }: { ct: Ct; onClose: () => void; after?: () => void }) {
   const { run } = useAction();
   return (
-    <Confirm title={`Delete ${ct.name}`} danger typed={ct.name} confirmLabel="Delete"
-      message={<>The container <b>{ct.name}</b>, its root filesystem and all {ct.snapshots} snapshot(s) are deleted permanently.</>}
+    <Confirm title={`Delete ${ct.name}`} danger confirmLabel="Yes, delete" cancelLabel="No"
+      message={<>Delete the container <b>{ct.name}</b>? Its root filesystem and all {ct.snapshots} snapshot(s) are deleted permanently.</>}
       onConfirm={() => run(() => api.del(`/api/v1/containers/${enc(ct.name)}`), "Delete started").then(() => after?.())} onClose={onClose} />
   );
 }

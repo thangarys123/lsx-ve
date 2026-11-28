@@ -25,6 +25,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 - Bluetooth is disabled on the host (`/etc/modprobe.d/lsxve-bluetooth.conf`). Laptop chips
   without firmware in Rocky Linux only logged errors at every boot.
 
+### Changed
+- **Deleting a virtual machine or a container asks only Yes/No.** The name no longer has to be
+  typed; the dialog names what is deleted and whether the disks go with it. Typed confirmation
+  stays for formatting disks, datastores and host power actions.
+
 ### Fixed
 - **A container with a static IPv4 address had no network (eth0 down).** LXC set the address
   itself, so NetworkManager in the container (Rocky, Alma, Fedora images) only took eth0 over as

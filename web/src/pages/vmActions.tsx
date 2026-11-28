@@ -77,9 +77,10 @@ export function DeleteDialog({ vm, onClose }: { vm: VmLite; onClose: () => void 
   const { run } = useAction();
   const nav = useNavigate();
   return (
-    <Confirm danger title={`Delete ${vm.name}`} confirmLabel="Delete" typed={disks ? vm.name : undefined} onClose={onClose}
+    <Confirm danger title={`Delete ${vm.name}`} confirmLabel="Yes, delete" cancelLabel="No" onClose={onClose}
       message={vm.state !== "shutoff" ? <b>The virtual machine must be powered off before it can be deleted.</b> :
-        "The virtual machine is unregistered, including its snapshots and UEFI variable store."}
+        <>Delete the virtual machine <b>{vm.name}</b>? It is unregistered, including its snapshots and UEFI variable store
+          {disks ? "; its virtual disks are deleted permanently." : "."}</>}
       onConfirm={() => run(() => api.del(`/api/v1/vms/${vm.uuid}?delete_disks=${disks ? 1 : 0}`), "Delete task submitted").then(() => nav("/vms"))}>
       <label className="check"><input type="checkbox" checked={disks} onChange={(e) => setDisks(e.target.checked)} /> Also delete its virtual disks (disks shared with other VMs are kept)</label>
     </Confirm>

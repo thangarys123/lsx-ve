@@ -188,8 +188,8 @@ export function Modal({ title, onClose, children, footer, size, icon }: {
 }
 
 /** Confirmation dialog. If `typed` is set the user must type that exact text. */
-export function Confirm({ title, message, confirmLabel, danger, typed, onConfirm, onClose, children }: {
-  title: string; message: ReactNode; confirmLabel?: string; danger?: boolean; typed?: string;
+export function Confirm({ title, message, confirmLabel, cancelLabel, danger, typed, onConfirm, onClose, children }: {
+  title: string; message: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean; typed?: string;
   onConfirm: () => Promise<unknown> | void; onClose: () => void; children?: ReactNode;
 }) {
   const [text, setText] = useState("");
@@ -198,7 +198,7 @@ export function Confirm({ title, message, confirmLabel, danger, typed, onConfirm
   return (
     <Modal title={title} onClose={onClose} icon={danger ? "warn" : "info"}
       footer={<>
-        <Btn onClick={onClose}>Cancel</Btn>
+        <Btn onClick={onClose}>{cancelLabel ?? "Cancel"}</Btn>
         <Btn kind={danger ? "danger solid" : "primary"} disabled={!ok || busy} onClick={async () => {
           setBusy(true);
           try { await onConfirm(); onClose(); } finally { setBusy(false); }

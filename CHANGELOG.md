@@ -26,6 +26,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   without firmware in Rocky Linux only logged errors at every boot.
 
 ### Fixed
+- **A container with a static IPv4 address had no network (eth0 down).** LXC set the address
+  itself, so NetworkManager in the container (Rocky, Alma, Fedora images) only took eth0 over as
+  externally managed and never brought the link up. The address and gateway are now kept in
+  `lsxve.json` and set only by the container's own network configuration (like Proxmox VE);
+  existing containers are converted at their next start.
 - The API closes its libvirt connection on shutdown; `virtqemud` logged "End of file while
   reading data: Input/output error" at every restart of `lsxve-api`.
 - `rsync` is a checked requirement and installed explicitly: LXC copies the rootfs with it for

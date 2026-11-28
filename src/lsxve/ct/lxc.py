@@ -201,6 +201,36 @@ def _write_meta(name: str, meta: dict) -> None:
     _write_atomic(_dir(name) / META, json.dumps(meta, indent=1), 0o600)
 
 
+# Static IPv4 settings live in lsxve.json, not in the LXC config (like Proxmox VE): when LXC
+# configures the address itself, the container's network service (NetworkManager in EL images)
+# only "assumes" eth0 as externally managed and never brings it up or applies its own settings.
+def _net(name: str, items: Optional[List[Tuple[str, str]]] = None, meta: Optional[dict] = None) -> Tuple[str, str]:
+    """(address "a.b.c.d/nn" or "" for DHCP, gateway or "")."""
+    meta = _read_meta(name) if meta is None else meta
+    if "ipv4" in meta:
+        return meta.get("ipv4") or "", meta.get("gateway") or ""
+    if items is None:
+        items = parse_config((_dir(name) / "config").read_text())
+    # containers created by older versions: the settings are still LXC keys
+    return cfg_get(items, K_IP4, "") or "", cfg_get(items, K_GW4, "") or ""
+
+
+def _set_net(name: str, ip: str, gw: str) -> None:
+    meta = _read_meta(name)
+    meta.update({"ipv4": ip or "", "gateway": (gw or "") if ip else ""})
+    _write_meta(name, meta)
+    items = parse_config((_dir(name) / "config").read_text())
+    if cfg_get(items, K_IP4) is not None or cfg_get(items, K_GW4) is not None:
+        set_keys(name, {K_IP4: None, K_GW4: None})
+
+
+def _migrate_net(name: str) -> None:
+    """Move the LXC keys of an older container into lsxve.json (done before every start)."""
+    items = parse_config((_dir(name) / "config").read_text())
+    if cfg_get(items, K_IP4) is not None or cfg_get(items, K_GW4) is not None:
+        _set_net(name, *_net(name, items))
+
+
 def _rootfs_spec(items: List[Tuple[str, str]]) -> Tuple[str, str]:
     """("dir", directory) or ("loop", image file) from lxc.rootfs.path."""
     r = cfg_get(items, "lxc.rootfs.path", "") or ""
@@ -399,8 +429,8 @@ def _summary(name: str, with_info: bool = True) -> dict:
         "unprivileged": any(k == "lxc.idmap" for k, _ in items),
         "bridge": cfg_get(items, K_LINK, "") or "",
         "mac": cfg_get(items, "lxc.net.0.hwaddr", "") or "",
-        "ipv4": cfg_get(items, K_IP4, "") or "",
-        "gateway": cfg_get(items, K_GW4, "") or "",
+        "ipv4": _net(name, items, meta)[0],
+        "gateway": _net(name, items, meta)[1],
         "os": (os_release(rootfs) if _rootfs_spec(items)[0] == "dir" else meta.get("os", "")) or meta.get("source_label", ""),
         "disk_gib": disk_gib(items),
         "description": meta.get("description", ""),
@@ -706,8 +736,8 @@ def apply_guest_network(name: str) -> List[str]:
 def _apply_guest_network_in(name: str, rootfs: str, items: List[Tuple[str, str]]) -> List[str]:
     if not rootfs or not os.path.isdir(rootfs):
         return []
-    ip = cfg_get(items, K_IP4) or None
-    gw = cfg_get(items, K_GW4) or None
+    ip, gw = _net(name, items)
+    ip, gw = ip or None, gw or None
     managed = set()
     probe: Dict[str, object] = {"managed": managed}
     for rel in ("etc/systemd/network", "etc/netplan", "etc/NetworkManager/system-connections"):
@@ -912,10 +942,7 @@ def _create(s: dict) -> dict:
                     _shift_ownership(rootfs, IDMAP_BASE)
             label = s["source"]["file"]
         changes = _resource_keys(s["memory_mib"], s["cpus"])
-        changes.update({K_AUTO: "1" if s["autostart"] else None,
-                        K_IP4: s["ipv4"] if s["ipv4"] != "dhcp" else None,
-                        K_GW4: s["gateway"] or None,
-                        K_LINK: s["bridge"]})
+        changes.update({K_AUTO: "1" if s["autostart"] else None, K_LINK: s["bridge"]})
         set_keys(name, changes)
         with _rootfs_dir(name) as rootfs:
             set_root_password(rootfs, s["root_password"])
@@ -923,7 +950,8 @@ def _create(s: dict) -> dict:
         # the last step: without "creating" the container is ready to be started
         _write_meta(name, {"description": s["description"], "created": time.time(), "created_by": s["created_by"],
                            "source": s["source"], "source_label": label, "os": os_name,
-                           "disk_gib": s["disk_gib"] or None})
+                           "disk_gib": s["disk_gib"] or None,
+                           "ipv4": s["ipv4"] if s["ipv4"] != "dhcp" else "", "gateway": s["gateway"] or ""})
     except BaseException:
         if d.exists() and d.parent == Path(lxcpath()):
             LOG.warning("container %s: creation failed, removing %s", name, d)
@@ -960,6 +988,7 @@ def _lxc_log_tail(name: str, lines: int = 12) -> str:
 
 def _start(name: str) -> None:
     unit = unit_name(name)
+    _migrate_net(name)
     try:
         apply_guest_network(name)
     except OSError as e:  # never block a start because of the guest's files
@@ -1036,14 +1065,16 @@ def update(name: str, changes: dict) -> dict:
         if br not in _bridges():
             raise ValidationError("bridge", f"bridge {br} does not exist on this host")
         keys[K_LINK] = br
+    net = None
     if "ipv4" in changes:
         ip = changes["ipv4"] or "dhcp"
-        keys[K_IP4] = None if ip == "dhcp" else v.ipv4_interface(ip, "ipv4")
+        ip = "" if ip == "dhcp" else v.ipv4_interface(ip, "ipv4")
         gw = changes.get("gateway")
-        keys[K_GW4] = v.ip_address(gw, "gateway", 4) if gw and keys[K_IP4] else None
+        net = (ip, v.ip_address(gw, "gateway", 4) if gw and ip else "")
     if keys:
         set_keys(name, keys)
-    if K_IP4 in keys or K_GW4 in keys:
+    if net is not None:
+        _set_net(name, *net)
         try:
             apply_guest_network(name)
         except OSError as e:
@@ -1059,7 +1090,7 @@ def update(name: str, changes: dict) -> dict:
             set_root_password(rootfs, pw)
     running = _state(name) in ("running", "frozen")
     msg = f"Container {name} updated"
-    if running and (set(keys) - {K_AUTO}):
+    if running and ((set(keys) - {K_AUTO}) or net is not None):
         msg += " - restart it to apply resource and network changes"
     return {"message": msg, **_summary(name)}
 

@@ -669,6 +669,47 @@ class ContainerDiskSize(unittest.TestCase):
         self.assertIn('label="Disk size"', ui)
 
 
+class ContainerStaticIp(unittest.TestCase):
+    """A static IPv4 address is kept in lsxve.json, not as LXC keys: with LXC keys NetworkManager in
+    the container only assumed eth0 and left it down."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = lxc.lxcpath
+        lxc.lxcpath = lambda: self.tmp.name
+        self.dir = Path(self.tmp.name) / "web1"
+        self.dir.mkdir()
+
+    def tearDown(self):
+        lxc.lxcpath = self.saved
+        self.tmp.cleanup()
+
+    def test_old_config_is_migrated(self):
+        (self.dir / "config").write_text("lxc.net.0.link = br0\nlxc.net.0.ipv4.address = 10.30.30.198/8\n"
+                                         "lxc.net.0.ipv4.gateway = 10.0.0.138\n")
+        lxc._write_meta("web1", {"description": "x"})
+        self.assertEqual(lxc._net("web1"), ("10.30.30.198/8", "10.0.0.138"))
+        lxc._migrate_net("web1")
+        items = lxc.parse_config((self.dir / "config").read_text())
+        self.assertIsNone(lxc.cfg_get(items, lxc.K_IP4))
+        self.assertIsNone(lxc.cfg_get(items, lxc.K_GW4))
+        self.assertEqual(lxc.cfg_get(items, lxc.K_LINK), "br0")
+        self.assertEqual(lxc._net("web1"), ("10.30.30.198/8", "10.0.0.138"))
+        self.assertEqual(lxc._read_meta("web1")["description"], "x")
+
+    def test_dhcp_drops_gateway(self):
+        (self.dir / "config").write_text("lxc.net.0.link = br0\n")
+        lxc._set_net("web1", "", "10.0.0.1")
+        self.assertEqual(lxc._net("web1"), ("", ""))
+
+    def test_create_and_start_do_not_write_lxc_address(self):
+        import inspect
+        src = inspect.getsource(lxc._create)
+        self.assertNotIn("K_IP4", src)
+        self.assertIn("_migrate_net(name)", inspect.getsource(lxc._start))
+
+
 class ContainerCreationGuard(unittest.TestCase):
     """No container without a root password; no use of a container before its creation has finished."""
 

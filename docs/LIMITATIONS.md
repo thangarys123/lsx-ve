@@ -85,10 +85,11 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * A container gets its root password at creation (required). It can be started only after the
   *Create container* task has finished; an interrupted creation leaves an *Incomplete* container
   that can only be deleted.
-* One network interface (eth0, veth on a host bridge). A static IPv4 is set by LXC and also
-  written into the container's own network configuration before every start (systemd-networkd,
+* One network interface (eth0, veth on a host bridge). A static IPv4 is written only into
+  the container's own network configuration, before every start (systemd-networkd,
   netplan, ifupdown, network-scripts or a NetworkManager keyfile, whichever the image has), with
-  the host's DNS servers. Images that configure the network some other way may still run DHCP.
+  the host's DNS servers. Images that configure the network some other way may still run DHCP. (LXC does not set the
+  address itself: NetworkManager would then only "assume" eth0 and leave it down.)
 * Images from images.linuxcontainers.org need Internet access from the host (HTTPS). The
   LXC 4.0.12 download template (EPEL 9) checks only the HTTPS certificate of the image server; it
   does not GPG-verify the image. Offline: upload a rootfs tarball to the ISO library.

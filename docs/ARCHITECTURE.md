@@ -44,8 +44,8 @@ network `default` a `forward mode="bridge"` network on `br0`. LXC containers att
   through `proc.run` (allow-listed argv, no shell), plus `setsid --ctty --wait lxc-console` for
   the console.
 * LSX-VE manages a few keys in each container's `config` (memory, swap, CPU quota, autostart,
-  bridge, static IPv4) and leaves everything else as written by LXC or by you. Notes, creator and
-  source are kept in `lsxve.json` next to the config.
+  bridge) and leaves everything else as written by LXC or by you. Notes, creator, source and the
+  static IPv4 settings are kept in `lsxve.json` next to the config.
 * Containers are stored in `lxc.lxcpath` from `/etc/lxc/lxc.conf`. On first boot `lsxve-init` sets it
   to `/lsxve/datastores/datastore1/containers` when datastore1 exists, otherwise `/var/lib/lxc`. A
   value set by you is kept. The Storage page shows that directory as "in use by LXC containers".

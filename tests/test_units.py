@@ -342,7 +342,7 @@ lxc.cgroup2.memory.max = 268435456
                     {"source": {"type": "download", "distro": "debian;rm", "release": "x"}},
                     {"source": {"type": "tarball", "file": "../etc/shadow.tar"}},
                     {"source": {"type": "tarball", "file": "rootfs.zip"}},
-                    {"bridge": "virbr0 x"}, {"ipv4": "10.0.0.5"}, {"root_password": "short"},
+                    {"bridge": "virbr0 x"}, {"ipv4": "10.0.0.5"}, {"root_password": ""},
                     {"source": {"type": "oci"}}):
             with self.assertRaises(v.ValidationError, msg=str(bad)):
                 lxc.validate_spec({**good, **bad})
@@ -731,10 +731,12 @@ class ContainerCreationGuard(unittest.TestCase):
 
     def test_root_password_required(self):
         spec = {"name": "web1", "source": {"type": "download", "distro": "debian", "release": "trixie"}, "bridge": "br0"}
-        for pw in (None, "", "weakpass1"):
+        for pw in (None, "", "a" + chr(10) + "b", "x" * 257):
             with self.assertRaises(v.ValidationError):
                 lxc.validate_spec({**spec, "root_password": pw} if pw is not None else spec)
-        self.assertEqual(lxc.validate_spec({**spec, "root_password": "Ctr-Pass1"})["root_password"], "Ctr-Pass1")
+        # no strength rules: the administrator chooses the container's password
+        for pw in ("Ctr-Pass1", "a", "1234", "heslo heslo"):
+            self.assertEqual(lxc.validate_spec({**spec, "root_password": pw})["root_password"], pw)
 
     def test_states(self):
         self.assertIsNone(lxc.creation_state("web1"))

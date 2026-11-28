@@ -13,12 +13,11 @@ const CT_LABEL: Record<string, string> = {
   creating: "Creating", incomplete: "Incomplete",
 };
 
-// same rule as the backend (lsxve.common.validate.password)
+// same rule as the backend (lsxve.ct.lxc.ct_password): no strength rules, only required
 function passwordProblem(pw: string): string | null {
   if (!pw) return "Root password is required.";
-  if (pw.length < 8 || pw.length > 256) return "Root password: 8-256 characters.";
-  const classes = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
-  if (classes < 3) return "Root password: use at least 3 of lowercase, uppercase, digit, symbol.";
+  if (pw.length > 256) return "Root password: at most 256 characters.";
+  if (/[\u0000-\u001f\u007f]/.test(pw)) return "Root password: no control characters.";
   return null;
 }
 
@@ -288,7 +287,7 @@ function CreateContainer({ status, onClose }: { status: any; onClose: () => void
             <Field label="Address/prefix"><input type="text" className="mono" placeholder="192.168.1.50/24" value={ipv4} onChange={(e) => setIpv4(e.target.value)} /></Field>
             <Field label="Gateway"><input type="text" className="mono" placeholder="192.168.1.1" value={gw} onChange={(e) => setGw(e.target.value)} /></Field>
           </div>}
-          <Field label="Root password *" help="Required. The root password inside the container, for logging in on the console. At least 8 characters and 3 of: lowercase, uppercase, digit, symbol."
+          <Field label="Root password *" help="Required. The root password inside the container, for logging in on the console."
             error={pw1 ? passwordProblem(pw1) : null}>
             <input type="password" autoComplete="new-password" required value={pw1} onChange={(e) => setPw1(e.target.value)} />
           </Field>

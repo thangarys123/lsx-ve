@@ -766,6 +766,18 @@ def _apply_guest_network_in(name: str, rootfs: str, items: List[Tuple[str, str]]
     return written
 
 
+def ct_password(pw, field: str = "root_password") -> str:
+    """Root password inside a container: the administrator's choice, no strength rules. It must only
+    be non-empty and fit into /etc/shadow (no control characters such as a newline)."""
+    if not isinstance(pw, str) or not pw:
+        raise ValidationError(field, "is required (the root password inside the container)")
+    if len(pw) > 256:
+        raise ValidationError(field, "must be at most 256 characters")
+    if any(ord(c) < 32 or ord(c) == 127 for c in pw):
+        raise ValidationError(field, "must not contain control characters")
+    return pw
+
+
 def set_root_password(rootfs: str, password: str) -> None:
     import crypt  # Python 3.9 on the host
     p = _safe_file(rootfs, "etc/shadow")
@@ -822,7 +834,7 @@ def validate_spec(spec: dict) -> dict:
     # required: without it nobody can log in on the console of a new container
     if not spec.get("root_password"):
         raise ValidationError("root_password", "is required (the root password inside the container)")
-    out["root_password"] = v.password(spec["root_password"], "root_password")
+    out["root_password"] = ct_password(spec["root_password"])
     out["created_by"] = v.string(spec.get("created_by", ""), "created_by", 0, 64)
     return out
 
@@ -1085,7 +1097,7 @@ def update(name: str, changes: dict) -> dict:
         _write_meta(name, meta)
     if "root_password" in changes:
         _need_stopped(name, "change the root password")
-        pw = v.password(changes["root_password"], "root_password")
+        pw = ct_password(changes["root_password"])
         with _rootfs_dir(name) as rootfs:
             set_root_password(rootfs, pw)
     running = _state(name) in ("running", "frozen")

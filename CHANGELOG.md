@@ -12,8 +12,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ### Added
 - **A container needs a root password.** *Create container* requires the root password (with
-  confirmation, at least 8 characters and 3 of lowercase, uppercase, digit, symbol); the API and the
-  agent refuse a container without one.
+  confirmation); the API and the agent refuse a container without one. There are no strength
+  rules for it: any non-empty password without control characters, up to 256 characters.
 - **A container can be used only after it has been fully created.** While the image is downloaded
   and prepared, the container shows *Creating* and cannot be started, edited, cloned, snapshotted or
   deleted. A creation that never finished (agent restart, host reboot) shows *Incomplete*; such a

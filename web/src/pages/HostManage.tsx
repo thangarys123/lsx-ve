@@ -5,7 +5,7 @@ import { Icon } from "../icons";
 import { useSession } from "../session";
 import { AutostartTab, LockdownPanels, LoggingTab, SupportTab } from "./HostAdmin";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
-import { ago, ts } from "../util";
+import { ago, cls, ts } from "../util";
 import type { UpdateStatus } from "../App";
 
 export function HostManage() {
@@ -33,54 +33,108 @@ export function HostManage() {
   );
 }
 
-/* Update: the running release and the result of the update check against the LSX-VE web site.
-   The check is prepared in the backend (lsxve.host.update) but switched off until it is configured. */
+/* Update: styled like a desktop OS update page. The installed release, the result of the update
+   check against the LSX-VE web site and links from the release manifest. The check is prepared in
+   the backend (lsxve.host.update) but switched off until an update address is configured; nothing
+   here downloads or installs anything. */
+function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; spinning?: boolean }) {
+  return (
+    <div className={cls("wu-glyph", spinning && "spin")}>
+      <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
+        <defs>
+          <linearGradient id="wuGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#5cb3ff" /><stop offset="1" stopColor="#1f6fd1" />
+          </linearGradient>
+        </defs>
+        <g className="arrows" fill="none" stroke="url(#wuGrad)" strokeWidth="6" strokeLinecap="round">
+          <path d="M51 25 A21 21 0 0 0 14 19" />
+          <path d="M13 39 A21 21 0 0 0 50 45" />
+        </g>
+        <g className="arrows" fill="url(#wuGrad)">
+          <path d="M8 12 L20 13 L13 24 Z" />
+          <path d="M56 52 L44 51 L51 40 Z" />
+        </g>
+      </svg>
+      {badge && !spinning && (
+        <span className={cls("wu-badge", badge)}>
+          <Icon name={badge === "ok" ? "check" : badge === "new" ? "down" : badge === "err" ? "error" : "info"} size={14} />
+        </span>
+      )}
+    </div>
+  );
+}
+
 function UpdateTab() {
   const { can } = useSession();
   const { data, error, reload } = useAsync(() => api.get<UpdateStatus>("/api/v1/host/update"));
   const { run, busy } = useAction();
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
+  const allowed = can("host.config");
   const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
+  const last = data.checked ? `Last checked: ${ts(data.checked)} (${ago(data.checked)})` : "Not checked yet";
+
+  let badge: "ok" | "new" | "off" | "err" = "off";
+  let title = "Update check not available yet";
+  let sub = "This release cannot look for updates on its own yet.";
+  if (data.enabled) {
+    if (data.available && data.latest) { badge = "new"; title = "An update is available"; sub = last; }
+    else if (data.error) { badge = "err"; title = "The last update check failed"; sub = `${last} — ${data.error}`; }
+    else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last; }
+    else { badge = "off"; title = "Not checked for updates yet"; sub = last; }
+  }
+
   return (
-    <div className="grid c2">
-      <Panel title="Installed release" icon="info">
-        <div className="kv">
-          <div>Product</div><div>LSX-VE</div>
-          <div>Version</div><div><b>{data.version}</b></div>
-          <div>Build</div><div className="mono">{data.build}</div>
+    <div className="wu">
+      <div className="wu-hero">
+        <SyncGlyph badge={badge} spinning={busy} />
+        <div className="wu-state">
+          {busy ? (
+            <div className="wu-checking"><h2>Checking for updates…</h2><div className="wu-bar"><i /></div></div>
+          ) : (
+            <><h2>{title}</h2><div className="wu-sub">{sub}</div></>
+          )}
         </div>
-      </Panel>
-      <Panel title="Available update" icon="refresh"
-        right={<Btn size="sm" icon="refresh" disabled={!data.enabled || busy || !can("host.config")}
-          title={!data.enabled ? "The automatic update check is not available yet" : !can("host.config") ? "Requires the host configuration permission" : undefined}
-          onClick={check}>Check now</Btn>}>
-        {!data.enabled ? (
-          <div className="alert info" style={{ marginBottom: 0 }}><Icon name="info" /><div>
-            The automatic update check is not available yet. When it is enabled, LSX-VE will ask the LSX-VE web
-            site for the latest release and show it here and next to the version in the top bar. It will only
-            report a new release; nothing is downloaded or installed automatically.
-          </div></div>
-        ) : (
-          <>
-            {data.error && <div className="alert err"><Icon name="error" /><div>The last check failed: {data.error}</div></div>}
-            {data.available && data.latest ? (
-              <div className="alert ok"><Icon name="check" /><div>
-                LSX-VE <b>{data.latest.version}</b> (build <span className="mono">{data.latest.build}</span>
-                {data.latest.released ? `, released ${data.latest.released}` : ""}) is available.
-                {data.latest.notes && <> <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a></>}
-                {data.latest.url && <> · <a href={data.latest.url} target="_blank" rel="noreferrer noopener">Download</a></>}
-              </div></div>
-            ) : data.checked && !data.error ? (
-              <div className="alert ok"><Icon name="check" /><div>This host runs the latest release.</div></div>
-            ) : null}
-            <div className="kv">
-              <div>Last check</div><div>{data.checked ? `${ts(data.checked)} (${ago(data.checked)})` : "never"}</div>
-              <div>Latest release</div><div>{data.latest ? `${data.latest.version} (build ${data.latest.build})` : "unknown"}</div>
-            </div>
-          </>
-        )}
-      </Panel>
+        <button className="wu-btn" disabled={!data.enabled || busy || !allowed} onClick={check}
+          title={!data.enabled ? "The automatic update check is not available yet" : !allowed ? "Requires the host configuration permission" : undefined}>
+          Check for updates
+        </button>
+      </div>
+
+      {data.enabled && data.available && data.latest && !busy && (
+        <div className="wu-card wu-avail">
+          <div className="wu-avail-h">
+            <div><b>Available updates</b>
+              <div className="wu-sub">LSX-VE is updated by installing the new release; this host only reports it.</div></div>
+          </div>
+          <div className="wu-avail-row">
+            <span>LSX-VE {data.latest.version} (build <span className="mono">{data.latest.build}</span>)
+              {data.latest.released ? ` — released ${data.latest.released}` : ""}</span>
+            <span className="wu-links">
+              {data.latest.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
+              {data.latest.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">Download</a>}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="wu-section">More information</div>
+      <div className="wu-card wu-row">
+        <Icon name="info" size={20} />
+        <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span></div></div>
+      </div>
+      <div className="wu-card wu-row">
+        <Icon name="globe" size={20} />
+        <div className="wu-text"><b>Update source</b>
+          <div className="wu-sub">{data.enabled ? "The LSX-VE web site (HTTPS, certificate verified)." :
+            "Not configured yet. When it is, LSX-VE asks the LSX-VE web site for the latest release and shows it here and next to the version in the top bar."}</div></div>
+        <span className={cls("badge", data.enabled ? "green" : "")}>{data.enabled ? "On" : "Off"}</span>
+      </div>
+      <div className="wu-card wu-row">
+        <Icon name="shield" size={20} />
+        <div className="wu-text"><b>Nothing is installed automatically</b>
+          <div className="wu-sub">The check only reports a new release. Virtual machines and containers keep running.</div></div>
+      </div>
     </div>
   );
 }

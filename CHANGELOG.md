@@ -31,7 +31,10 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   Every ISO build and every change raises the patch version and the build stamp
   (`build/bump.py`, called by `build.py`; `--no-bump` rebuilds the same release). The host summary
   shows the build too. This is 1.0.1.
-- **Manage > Update** shows the installed version and build and the result of the update check.
+- **Manage > Update** (1.0.2: laid out like a desktop update page - a large sync symbol with the
+  state, *Check for updates*, a progress bar while checking, the available release with release
+  notes and download links, and information rows) shows the installed version and build and the
+  result of the update check.
   The check against the LSX-VE web site is prepared (`lsxve.host.update`: HTTPS manifest with
   version, build, download and release-notes links; it only reports, never downloads or installs)
   but **not active yet**: while no update address is configured the card says so and *Check now* is

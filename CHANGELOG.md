@@ -26,6 +26,17 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   without firmware in Rocky Linux only logged errors at every boot.
 
 ### Changed
+- **Version and build in the top bar.** The *Live* indicator is replaced by the LSX-VE version
+  and build stamp (`YYYYMMDD-HHMM`); only a lost live connection is still shown (*Reconnecting*).
+  Every ISO build and every change raises the patch version and the build stamp
+  (`build/bump.py`, called by `build.py`; `--no-bump` rebuilds the same release). The host summary
+  shows the build too. This is 1.0.1.
+- **Manage > Update** shows the installed version and build and the result of the update check.
+  The check against the LSX-VE web site is prepared (`lsxve.host.update`: HTTPS manifest with
+  version, build, download and release-notes links; it only reports, never downloads or installs)
+  but **not active yet**: while no update address is configured the card says so and *Check now* is
+  disabled. When a newer release is reported, *Update x.y.z* appears next to the version and opens
+  this card.
 - **Resizable Navigator and Recent tasks.** Drag the right edge of the Navigator to make it
   wider or narrower, and the top edge of *Recent tasks* to make it taller or lower; dragging it
   all the way down hides it, dragging the edge up shows it again. Double-click an edge to reset.

@@ -53,7 +53,7 @@ export function HostSummary() {
         <div>
           <h2>{s.hostname}</h2>
           <div className="facts">
-            <span><b>Version</b>LSX-VE {s.version}</span>
+            <span><b>Version</b>LSX-VE {s.version}{s.build ? ` (build ${s.build})` : ""}</span>
             <span><b>State</b><span className={`status ${hv.available ? "ok" : "error"}`}>{hv.available ? "Normal (connected to hypervisor)" : "Hypervisor unavailable"}</span></span>
             <span><b>Uptime</b>{duration(s.uptime)}</span>
             <span><b>Management IP</b><span className="mono">{s.management.ipv4[0]?.split("/")[0] ?? "—"}</span></span>
@@ -92,7 +92,7 @@ export function HostSummary() {
         </Panel>
         <Panel title="Configuration" icon="manage">
           <div className="kv">
-            <div>Product</div><div>LSX-VE {s.version}</div>
+            <div>Product</div><div>LSX-VE {s.version}{s.build ? ` (build ${s.build})` : ""}</div>
             <div>Base OS</div><div>{s.os.PRETTY_NAME ?? "—"}</div>
             <div>Kernel</div><div className="mono">{s.kernel.release}</div>
             <div>Hypervisor</div><div>{hv.available ? `QEMU ${hv.qemu_version} · libvirt ${hv.libvirt_version}` : "—"}</div>

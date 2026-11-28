@@ -21,10 +21,16 @@ python -m venv build/.venv
 build/.venv/bin/python -m pip install pycdlib        # Windows: build\.venv\Scripts\python
 cd web && npm ci && cd ..
 build/.venv/bin/python build/build.py                 # add --skip-web to reuse web/dist
-build/.venv/bin/python tests/verify_iso.py dist/LSX-VE-1.0.0-x86_64.iso
+build/.venv/bin/python tests/verify_iso.py dist/LSX-VE-<version>-x86_64.iso
 ```
 
-Output: `dist/LSX-VE-<version>-x86_64.iso` and a `.sha256` file. Re-running is incremental:
+Output: `dist/LSX-VE-<version>-x86_64.iso` and a `.sha256` file.
+
+**Version and build.** `src/lsxve/__init__.py` holds `__version__` (major.minor.patch) and
+`__build__` (`YYYYMMDD-HHMM`). Every ISO build raises the patch number and sets the build stamp to
+the current time (`build/bump.py`; pass `--no-bump` to rebuild the same release), and every change
+to the product is committed with a bump as well (`python build/bump.py`, or `--minor` / `--major`).
+The web console shows both in the top bar and in *Manage > Update*. Re-running is incremental:
 the extraction is cached by source size and mtime, and RPMs are cached by checksum.
 
 Files and settings you will most often change:

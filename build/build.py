@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))
 
 import fatimg  # noqa: E402
 import guesttools  # noqa: E402
+import bump  # noqa: E402
 import repotool  # noqa: E402
 
 try:
@@ -532,7 +533,13 @@ def main() -> None:
     ap.add_argument("--skip-web", action="store_true", help="use the existing web/dist build")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--skip-guest-tools", action="store_true", help="do not build lsx-ve-guest-tools.iso")
+    ap.add_argument("--no-bump", action="store_true", help="keep the version and build stamp (rebuild of the same release)")
     a = ap.parse_args()
+    global VERSION
+    if not a.no_bump:          # every build gets the next version and a new build stamp
+        bump.bump()
+        VERSION = version()
+    log(f"LSX-VE {VERSION} build {bump.current()[1]}")
     cfg = json.loads((HERE / "packages.json").read_text())
     src = Path(a.source)
     WORK.mkdir(parents=True, exist_ok=True)

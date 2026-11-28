@@ -6,12 +6,13 @@ import { useSession } from "../session";
 import { AutostartTab, LockdownPanels, LoggingTab, SupportTab } from "./HostAdmin";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
 import { ago, ts } from "../util";
+import type { UpdateStatus } from "../App";
 
 export function HostManage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "system";
   const { can } = useSession();
-  const tabs: [string, string][] = [["system", "System"], ["autostart", "Autostart"], ["logging", "Syslog, SNMP & power"], ["services", "Services"], ["security", "Security & SSH"], ["firewall", "Firewall"], ["certificate", "Certificate"], ["support", "Support"]];
+  const tabs: [string, string][] = [["system", "System"], ["autostart", "Autostart"], ["logging", "Syslog, SNMP & power"], ["services", "Services"], ["security", "Security & SSH"], ["firewall", "Firewall"], ["certificate", "Certificate"], ["update", "Update"], ["support", "Support"]];
   if (can("security.manage")) tabs.push(["users", "Users"], ["roles", "Roles"]);
   return (
     <div className="page">
@@ -25,8 +26,61 @@ export function HostManage() {
       {tab === "security" && <Security />}
       {tab === "firewall" && <Firewall />}
       {tab === "certificate" && <Certificate />}
+      {tab === "update" && <UpdateTab />}
       {tab === "users" && <Users />}
       {tab === "roles" && <Roles />}
+    </div>
+  );
+}
+
+/* Update: the running release and the result of the update check against the LSX-VE web site.
+   The check is prepared in the backend (lsxve.host.update) but switched off until it is configured. */
+function UpdateTab() {
+  const { can } = useSession();
+  const { data, error, reload } = useAsync(() => api.get<UpdateStatus>("/api/v1/host/update"));
+  const { run, busy } = useAction();
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
+  return (
+    <div className="grid c2">
+      <Panel title="Installed release" icon="info">
+        <div className="kv">
+          <div>Product</div><div>LSX-VE</div>
+          <div>Version</div><div><b>{data.version}</b></div>
+          <div>Build</div><div className="mono">{data.build}</div>
+        </div>
+      </Panel>
+      <Panel title="Available update" icon="refresh"
+        right={<Btn size="sm" icon="refresh" disabled={!data.enabled || busy || !can("host.config")}
+          title={!data.enabled ? "The automatic update check is not available yet" : !can("host.config") ? "Requires the host configuration permission" : undefined}
+          onClick={check}>Check now</Btn>}>
+        {!data.enabled ? (
+          <div className="alert info" style={{ marginBottom: 0 }}><Icon name="info" /><div>
+            The automatic update check is not available yet. When it is enabled, LSX-VE will ask the LSX-VE web
+            site for the latest release and show it here and next to the version in the top bar. It will only
+            report a new release; nothing is downloaded or installed automatically.
+          </div></div>
+        ) : (
+          <>
+            {data.error && <div className="alert err"><Icon name="error" /><div>The last check failed: {data.error}</div></div>}
+            {data.available && data.latest ? (
+              <div className="alert ok"><Icon name="check" /><div>
+                LSX-VE <b>{data.latest.version}</b> (build <span className="mono">{data.latest.build}</span>
+                {data.latest.released ? `, released ${data.latest.released}` : ""}) is available.
+                {data.latest.notes && <> <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a></>}
+                {data.latest.url && <> · <a href={data.latest.url} target="_blank" rel="noreferrer noopener">Download</a></>}
+              </div></div>
+            ) : data.checked && !data.error ? (
+              <div className="alert ok"><Icon name="check" /><div>This host runs the latest release.</div></div>
+            ) : null}
+            <div className="kv">
+              <div>Last check</div><div>{data.checked ? `${ts(data.checked)} (${ago(data.checked)})` : "never"}</div>
+              <div>Latest release</div><div>{data.latest ? `${data.latest.version} (build ${data.latest.build})` : "unknown"}</div>
+            </div>
+          </>
+        )}
+      </Panel>
     </div>
   );
 }

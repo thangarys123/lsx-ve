@@ -21,7 +21,7 @@ import { ContainerDetail, ContainerList } from "./pages/Containers";
 
 export function App() {
   const [state, setState] = useState<"loading" | "anon" | "auth">("loading");
-  const [sess, setSess] = useState<{ user: User; csrf: string; version: string; idle_timeout: number } | null>(null);
+  const [sess, setSess] = useState<{ user: User; csrf: string; version: string; build: string; idle_timeout: number } | null>(null);
   const [hostname, setHostname] = useState("");
   const nav = useNavigate();
 
@@ -97,7 +97,8 @@ function useIdleLogout(seconds: number, logout: () => void) {
 }
 
 function Shell() {
-  const { user, hostname, logout, can, version, idle_timeout } = useSession();
+  const { user, hostname, logout, can, version, build, idle_timeout } = useSession();
+  const update = useUpdateStatus(can("host.view"));
   const { connected, vmVersion, ctVersion } = useLive();
   const [vms, setVms] = useState<any[]>([]);
   const [cts, setCts] = useState<any[]>([]);
@@ -156,15 +157,24 @@ function Shell() {
         {maint && <div className="host-chip" title="The host is in maintenance mode"><Icon name="manage" size={14} style={{ color: "var(--warn)" }} /> Maintenance mode</div>}
         <div className="spacer" />
         <AlarmBadge alarms={alarms} onClick={() => navigate("/host/monitor?tab=alarms")} />
-        <div className="host-chip" title={connected ? "Live updates connected" : "Live updates disconnected — reconnecting"}>
-          <span className={cls("conn-dot", !connected && "off")} />
-          {connected ? "Live" : "Reconnecting"}
+        {!connected && <div className="host-chip" title="Live updates disconnected — reconnecting">
+          <span className="conn-dot off" /> Reconnecting
+        </div>}
+        <div className="host-chip version-chip" title={`LSX-VE ${version}, build ${build}`}>
+          <span>LSX-VE <b>{version}</b></span>
+          <span className="muted mono">build {build}</span>
         </div>
+        {update?.available && update.latest && (
+          <button className="update-chip" title={`LSX-VE ${update.latest.version} (build ${update.latest.build}) is available`}
+            onClick={() => navigate("/host/manage?tab=update")}>
+            <Icon name="refresh" size={13} /> Update {update.latest.version}
+          </button>
+        )}
         <Dropdown align="right" label={<><Icon name="user" size={14} /> {user.username} <span className="muted small">({user.role})</span></>}
           items={[
             { label: "Change password", icon: "key", onClick: () => setPw(true) },
             "sep",
-            { label: `LSX-VE ${version}`, icon: "info", onClick: () => {}, disabled: true },
+            { label: `LSX-VE ${version} (build ${build})`, icon: "info", onClick: () => {}, disabled: true },
             { label: "Log out", icon: "logout", onClick: logout },
           ]} />
       </header>
@@ -282,6 +292,24 @@ function dragSize(e: React.PointerEvent, axis: "x" | "y", start: number, min: nu
   el.addEventListener("pointermove", move);
   el.addEventListener("pointerup", up);
   el.addEventListener("pointercancel", up);
+}
+
+/* ---- update check: shows "Update x.y.z" next to the version when the host reports a newer release ---- */
+export interface UpdateStatus {
+  version: string; build: string; enabled: boolean; checked: number | null; available: boolean;
+  latest: { version: string; build: string; released?: string | null; url?: string | null; notes?: string | null } | null;
+  error: string | null; message?: string;
+}
+function useUpdateStatus(allowed: boolean): UpdateStatus | null {
+  const [st, setSt] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    if (!allowed) return;
+    const load = () => api.get<UpdateStatus>("/api/v1/host/update").then(setSt).catch(() => {});
+    load();
+    const t = window.setInterval(load, 30 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, [allowed]);
+  return st;
 }
 
 function TasksPane() {

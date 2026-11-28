@@ -7,10 +7,10 @@ import re
 import shutil
 import time
 
-from .. import PRODUCT, __version__
+from .. import PRODUCT, __build__, __version__
 from ..agent.client import AgentError
 from ..common import config, proc, validate as v
-from ..host import hardware
+from ..host import hardware, update
 from . import tls
 from .context import Ctx, handler
 from .httpd import HTTPError, Request, Response, json_response
@@ -48,13 +48,27 @@ def register(ctx: Ctx) -> None:
         health = "unknown" if not sensors else ("critical" if any(x["status"] == "critical" for x in sensors) else
                                                  "warning" if any(x["status"] == "warning" for x in sensors) else "normal")
         last = ctx.sampler.history[-1] if ctx.sampler.history else None
-        return {**s, "product": PRODUCT, "version": __version__, "management": hardware.management_addresses(),
+        return {**s, "product": PRODUCT, "version": __version__, "build": __build__, "management": hardware.management_addresses(),
                 "hypervisor": hvs, "vms": counts, "storage": _storage_totals(), "health": health,
                 "sensors_count": len(sensors), "current": last}
 
     @handler
     async def public_info(req: Request) -> Response:
-        return json_response({"product": PRODUCT, "version": __version__, "hostname": hardware.hostname()})
+        return json_response({"product": PRODUCT, "version": __version__, "build": __build__, "hostname": hardware.hostname()})
+
+    # update check against the LSX-VE web site: prepared, switched off while update.UPDATE_URL is empty
+    @handler
+    async def update_status(req: Request) -> Response:
+        return json_response(update.status())
+
+    @handler
+    async def update_check(req: Request) -> Response:
+        if not update.enabled():
+            raise HTTPError(409, "The automatic update check is not available yet.")
+        st = await ctx.run(update.check)
+        ctx.audit(req, "host.update.check", (st.get("latest") or {}).get("version", ""),
+                  "failure" if st.get("error") else "success")
+        return json_response(st)
 
     @handler
     async def summary(req: Request) -> Response:
@@ -117,6 +131,8 @@ def register(ctx: Ctx) -> None:
 
     r.add("GET", "/api/v1/public/info", public_info, auth=False)
     r.add("GET", "/api/v1/host/summary", summary, "host.view")
+    r.add("GET", "/api/v1/host/update", update_status, "host.view")
+    r.add("POST", "/api/v1/host/update/check", update_check, "host.config")
     r.add("GET", "/api/v1/host/hardware", hw, "host.view")
     r.add("GET", "/api/v1/host/metrics", metrics, "host.view")
     r.add("GET", "/api/v1/host/config", host_config, "host.view")

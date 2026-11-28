@@ -12,6 +12,7 @@ export interface Session {
   user: User;
   csrf: string;
   version: string;
+  build: string;
   idle_timeout: number;
   logout: () => void;
   can: (perm: string) => boolean;

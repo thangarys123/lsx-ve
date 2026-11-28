@@ -1,5 +1,8 @@
 """LSX-VE — Linux Server eXtended, Virtualization Environment."""
 
-__version__ = "1.0.0"
+# Both lines are rewritten by build/bump.py (every build of the ISO and every change):
+# the patch number goes up by one, the build is the time of the bump (YYYYMMDD-HHMM).
+__version__ = "1.0.1"
+__build__ = "20261129-0036"
 PRODUCT = "LSX-VE"
 PRODUCT_LONG = "Linux Server eXtended - Virtualization Environment"

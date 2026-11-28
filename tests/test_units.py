@@ -5,6 +5,7 @@ import re
 import os
 import struct
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -667,6 +668,46 @@ class ContainerDiskSize(unittest.TestCase):
         ui = (ROOT / "web" / "src" / "pages" / "Containers.tsx").read_text(encoding="utf-8")
         self.assertIn("disk_gib: diskGiB", ui)
         self.assertIn('label="Disk size"', ui)
+
+
+class VersionAndUpdate(unittest.TestCase):
+    """Version + build stamp (build/bump.py) and the prepared, switched-off update check."""
+
+    def test_bump(self):
+        sys.path.insert(0, str(ROOT / "build"))
+        import bump
+        text = '__version__ = "1.0.9"' + chr(10) + '__build__ = "20260101-0000"' + chr(10)
+        t = bump.bumped(text, now=time.mktime((2026, 11, 29, 14, 5, 0, 0, 0, -1)))
+        self.assertEqual(bump.current(t), ("1.0.10", "20261129-1405"))
+        self.assertEqual(bump.current(bump.bumped(t, "minor"))[0], "1.1.0")
+        self.assertEqual(bump.current(bump.bumped(t, "major"))[0], "2.0.0")
+        import lsxve
+        self.assertRegex(lsxve.__build__, r"^\d{8}-\d{4}$")
+        self.assertEqual(bump.current()[0], lsxve.__version__)
+
+    def test_update_disabled(self):
+        from lsxve.host import update
+        self.assertEqual(update.UPDATE_URL, "")      # not active yet: no network request at all
+        st = update.status()
+        self.assertFalse(st["enabled"])
+        self.assertFalse(st["available"])
+        with self.assertRaises(update.UpdateError):
+            update.check()
+
+    def test_manifest_and_compare(self):
+        from lsxve.host import update
+        m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",
+                                   "url": "javascript:alert(1)", "notes": "https://lsx-ve.example/changelog"})
+        self.assertIsNone(m["url"])
+        self.assertEqual(m["notes"], "https://lsx-ve.example/changelog")
+        for bad in ({"product": "X", "version": "1.0.0", "build": "20260101-0000"},
+                    {"product": "LSX-VE", "version": "1.0", "build": "20260101-0000"},
+                    {"product": "LSX-VE", "version": "1.0.0", "build": "2026"}, []):
+            with self.assertRaises(update.UpdateError):
+                update.parse_manifest(bad)
+        self.assertTrue(update.is_newer("1.0.10", "20260101-0000", "1.0.9", "20261231-2359"))
+        self.assertTrue(update.is_newer("1.0.9", "20261231-2359", "1.0.9", "20261201-0000"))
+        self.assertFalse(update.is_newer("1.0.9", "20261201-0000", "1.0.9", "20261201-0000"))
 
 
 class ContainerStaticIp(unittest.TestCase):

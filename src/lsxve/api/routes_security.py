@@ -5,7 +5,7 @@ import asyncio
 import json
 import time
 
-from .. import PRODUCT, __version__
+from .. import PRODUCT, __build__, __version__
 from ..common import db as dbm, security, validate as v
 from .auth import COOKIE, user_public
 from .context import Ctx, handler
@@ -43,7 +43,7 @@ def register(ctx: Ctx, secure_cookie: bool) -> None:
     @handler
     async def session(req: Request) -> Response:
         return json_response({"user": user_public(req.user, req.permissions), "csrf": req.session["csrf"],
-                              "product": PRODUCT, "version": __version__,
+                              "product": PRODUCT, "version": __version__, "build": __build__,
                               "idle_timeout": ctx.cfg["session_idle_timeout"]})
 
     @handler

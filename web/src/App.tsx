@@ -105,6 +105,10 @@ function Shell() {
   const [pools, setPools] = useState<number | null>(null);
   const [nets, setNets] = useState<number | null>(null);
   const [vmOpen, setVmOpen] = useState(true);
+  const [navW, setNavW] = useState(() => stored("lsxve.navWidth", NAV_DEFAULT, NAV_MIN, NAV_MAX));
+  const startNavDrag = (e: React.PointerEvent) => dragSize(e, "x", navW, NAV_MIN, NAV_MAX, (w) => {
+    setNavW(w); save("lsxve.navWidth", w);
+  });
   const [pw, setPw] = useState(false);
   const toast = useToast();
   const loc = useLocation();
@@ -138,7 +142,7 @@ function Shell() {
   }, [user.username]);
 
   return (
-    <div className="shell">
+    <div className="shell" style={{ "--nav-w": `${navW}px` } as React.CSSProperties}>
       <header className="topbar">
         <div className="brand">
           <Logo />
@@ -216,6 +220,9 @@ function Shell() {
           {nets !== null && <span className="count">{nets}</span>}
         </NavLink>}
       </nav>
+      <div className="splitter-v" role="separator" aria-orientation="vertical" aria-label="Resize the Navigator"
+        title="Drag to resize the Navigator, double-click to reset" onPointerDown={startNavDrag}
+        onDoubleClick={() => { setNavW(NAV_DEFAULT); save("lsxve.navWidth", NAV_DEFAULT); }} />
       <main className="main">
         <MaintenanceBanner on={maint} />
         <Routes>
@@ -237,13 +244,63 @@ function Shell() {
   );
 }
 
+/* ---- resizable Navigator and Recent tasks (sizes are kept per browser) ---- */
+const NAV_DEFAULT = 248, NAV_MIN = 160, NAV_MAX = 560;
+const TASKS_DEFAULT = 190, TASKS_MIN = 60, TASKS_COLLAPSE = 36;
+
+function stored(key: string, def: number, min: number, max: number): number {
+  try {
+    const n = Number(localStorage.getItem(key));
+    return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : def;
+  } catch { return def; }
+}
+function save(key: string, v: number | string) {
+  try { localStorage.setItem(key, String(v)); } catch { /* private mode: not kept */ }
+}
+
+/** Drag the edge of a panel. axis "x": size grows to the right; "y": size grows upwards. */
+function dragSize(e: React.PointerEvent, axis: "x" | "y", start: number, min: number, max: number,
+                  onSize: (n: number) => void, onBelowMin?: () => void) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const el = e.currentTarget as HTMLElement;
+  el.setPointerCapture(e.pointerId);
+  const origin = axis === "x" ? e.clientX : e.clientY;
+  document.body.classList.add(axis === "x" ? "resizing-x" : "resizing-y");
+  const move = (ev: PointerEvent) => {
+    const d = axis === "x" ? ev.clientX - origin : origin - ev.clientY;
+    const raw = start + d;
+    if (onBelowMin && raw < TASKS_COLLAPSE) { onBelowMin(); return; }
+    onSize(Math.round(Math.min(max, Math.max(min, raw))));
+  };
+  const up = () => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", up);
+    el.removeEventListener("pointercancel", up);
+    document.body.classList.remove("resizing-x", "resizing-y");
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+}
+
 function TasksPane() {
   const { tasks } = useLive();
-  const [open, setOpen] = useState(true);
+  const [open, setOpenRaw] = useState(() => { try { return localStorage.getItem("lsxve.tasksOpen") !== "0"; } catch { return true; } });
+  const setOpen = (o: boolean) => { setOpenRaw(o); save("lsxve.tasksOpen", o ? "1" : "0"); };
+  const maxH = () => Math.max(TASKS_MIN, Math.round(window.innerHeight * 0.7));
+  const [h, setH] = useState(() => stored("lsxve.tasksHeight", TASKS_DEFAULT, TASKS_MIN, 2000));
+  const startDrag = (e: React.PointerEvent) => {
+    dragSize(e, "y", open ? h : 0, TASKS_MIN, maxH(), (n) => { if (!open) setOpen(true); setH(n); save("lsxve.tasksHeight", n); },
+      () => setOpen(false));
+  };
   const active = tasks.filter((t) => t.state === "running" || t.state === "queued").length;
   const failed = tasks.filter((t) => t.state === "error" && t.finished && Date.now() / 1000 - t.finished < 3600).length;
   return (
     <div className="tasks-pane">
+      <div className="splitter-h" role="separator" aria-orientation="horizontal" aria-label="Resize Recent tasks"
+        title="Drag to resize Recent tasks, drag down to hide them, double-click to reset" onPointerDown={startDrag}
+        onDoubleClick={() => { setOpen(true); setH(TASKS_DEFAULT); save("lsxve.tasksHeight", TASKS_DEFAULT); }} />
       <div className="th" onClick={() => setOpen(!open)}>
         <Icon name={open ? "down" : "right"} size={12} />
         <b>Recent tasks</b>
@@ -251,7 +308,7 @@ function TasksPane() {
         {failed > 0 && <span className="badge red">{failed} failed (last hour)</span>}
       </div>
       {open && (
-        <div className="body">
+        <div className="body" style={{ height: Math.min(h, maxH()) }}>
           <table className="dt">
             <thead>
               <tr><th>Task</th><th>Target</th><th>Initiator</th><th>Queued</th><th>Started</th><th>Result</th><th>Completed</th></tr>

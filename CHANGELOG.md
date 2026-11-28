@@ -26,6 +26,10 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   without firmware in Rocky Linux only logged errors at every boot.
 
 ### Changed
+- **Resizable Navigator and Recent tasks.** Drag the right edge of the Navigator to make it
+  wider or narrower, and the top edge of *Recent tasks* to make it taller or lower; dragging it
+  all the way down hides it, dragging the edge up shows it again. Double-click an edge to reset.
+  The sizes are kept per browser.
 - **Deleting a virtual machine or a container asks only Yes/No.** The name no longer has to be
   typed; the dialog names what is deleted and whether the disks go with it. Typed confirmation
   stays for formatting disks, datastores and host power actions.

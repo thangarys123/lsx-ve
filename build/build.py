@@ -569,7 +569,8 @@ def main() -> None:
     master(Path(a.output) / f"LSX-VE-{VERSION}-x86_64.iso")
     pkg = manifest.package(TREE / "lsxve", Path(a.output))
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
-    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot)}")
+    iso = manifest.iso_entry(f"LSX-VE-{VERSION}-x86_64.iso", VERSION)
+    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot, iso)}")
     log("publish the update for LSX-VE hosts: python build/publish.py "
         "(releases branch on GitHub; --web ../lsx-ve-web also updates the web site copy)")
 
@@ -580,7 +581,8 @@ def update_only(dist: Path, out: Path, reboot: bool = False) -> None:
     payload(dist, p)
     pkg = manifest.package(p, out)
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
-    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot)}")
+    iso = manifest.last_iso(out / "latest.json")   # no ISO now: keep naming the last one built
+    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot, iso)}")
     log("no ISO built (--update-only); publish the update: python build/publish.py --web ../lsx-ve-web")
 
 

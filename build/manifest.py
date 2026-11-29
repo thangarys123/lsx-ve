@@ -63,7 +63,7 @@ def package(payload: Path, out_dir: Path) -> Path:
     return dest
 
 
-def manifest(pkg: Optional[Path] = None, reboot: bool = False) -> dict:
+def manifest(pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None) -> dict:
     version, build = bump.current()
     m = {"product": "LSX-VE", "version": version, "build": build,
          "released": f"{build[0:4]}-{build[4:6]}-{build[6:8]}", "url": DOWNLOAD, "notes": NOTES}
@@ -74,12 +74,27 @@ def manifest(pkg: Optional[Path] = None, reboot: bool = False) -> dict:
             raise SystemExit(f"{pkg.name} is not the update package of LSX-VE {version}")
         m["package"] = {"url": f"{RAW}/{pkg.name}", "sha256": hashlib.sha256(pkg.read_bytes()).hexdigest(),
                         "size": pkg.stat().st_size}
+    if iso:                    # the newest installer ISO (web site Download ISO); may be older than the update
+        m["iso"] = iso
     return m
 
 
-def write(path: Path, pkg: Optional[Path] = None, reboot: bool = False) -> Path:
+def iso_entry(file: str, version: str) -> dict:
+    return {"file": file, "version": version}
+
+
+def last_iso(path: Path) -> Optional[dict]:
+    """The iso entry of an existing latest.json: an update-only build keeps pointing at the last ISO."""
+    try:
+        iso = json.loads(path.read_text(encoding="utf-8")).get("iso")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return iso if isinstance(iso, dict) and isinstance(iso.get("file"), str) else None
+
+
+def write(path: Path, pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest(pkg, reboot), indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(manifest(pkg, reboot, iso), indent=2) + "\n", encoding="utf-8", newline="\n")
     return path
 
 

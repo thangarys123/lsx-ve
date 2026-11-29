@@ -66,9 +66,7 @@ def main() -> None:
     m["changes"] = manifest.changes()
     if not any(c["version"] == version for c in m["changes"]):
         print(f"warning: CHANGELOG.md has no 'Update **{version}**' line - hosts show no notes for it", file=sys.stderr)
-    latest.write_text(json.dumps(m, indent=2) + "
-", encoding="utf-8", newline="
-")
+    latest.write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8", newline="\n")
     if git("status", "--porcelain", "--", "src", "web/src", "packaging"):
         print("warning: uncommitted changes in src/, web/src/ or packaging/ - the package was built from them",
               file=sys.stderr)

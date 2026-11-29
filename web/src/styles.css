@@ -60,7 +60,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 .conn-dot.off { background: var(--err); box-shadow: 0 0 6px var(--err); }
 
-.nav { background: var(--bg-2); border-right: 1px solid var(--border); overflow-y: auto; padding: 8px 0; user-select: none; }
+.nav { grid-column: 1; background: var(--bg-2); border-right: 1px solid var(--border); overflow-y: auto; padding: 8px 0; user-select: none; }
 .nav .section { padding: 10px 14px 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .nav a.item, .nav .item { display: flex; align-items: center; gap: 9px; padding: 6px 14px; color: var(--text-2); cursor: pointer; text-decoration: none; border-left: 2px solid transparent; }
 .nav .item:hover { background: var(--panel); color: var(--text); }
@@ -71,7 +71,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .nav .twisty { width: 12px; display: inline-flex; justify-content: center; color: var(--muted); }
 .nav svg { flex: none; }
 
-.main { overflow: auto; background: var(--bg); min-width: 0; }
+.main { grid-column: 3; overflow: auto; background: var(--bg); min-width: 0; }   /* fixed column: below 960px the splitter is hidden and auto-placement would put main into the 0-wide column */
 .page { padding: 14px 18px 24px; }
 .page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .page-head h1 { font-size: 18px; display: flex; align-items: center; gap: 10px; }
@@ -344,41 +344,69 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .related a { display: flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: underline; padding: 1px 0; }
 
 /* ---------- Manage > Update (desktop-OS style update page) ---------- */
-.wu { max-width: 1000px; }
-.wu-hero { display: flex; align-items: center; gap: 22px; padding: 14px 4px 22px; }
-.wu-glyph { position: relative; width: 72px; height: 72px; flex: none; }
+/* Manage > Update: scales with the width of the page (container queries on .wu), from a phone-sized
+   window up to a wide monitor: sizes grow with the width, wide pages put the information cards side by
+   side, narrow pages stack the button under the status. */
+.wu { width: 100%; max-width: 1680px; container-type: inline-size; container-name: wu;
+  --wu-pad: clamp(12px, 1.6cqi, 24px); --wu-gap: clamp(12px, 2cqi, 28px); --wu-glyph: clamp(48px, 6cqi, 104px); }
+.wu-hero { display: flex; align-items: center; gap: var(--wu-gap); padding: clamp(8px, 1.4cqi, 20px) 4px clamp(14px, 2.4cqi, 30px); }
+.wu-glyph { position: relative; width: var(--wu-glyph); height: var(--wu-glyph); flex: none; }
+.wu-glyph svg { width: 100%; height: 100%; display: block; }
 .wu-glyph.spin svg .arrows { transform-origin: 32px 32px; animation: wu-spin 1.4s linear infinite; }
 @keyframes wu-spin { to { transform: rotate(360deg); } }
-.wu-badge { position: absolute; right: -4px; bottom: -2px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
-  color: #fff; border: 3px solid var(--bg); }
+.wu-badge { position: absolute; right: -4%; bottom: -2%; width: 39%; height: 39%; min-width: 22px; min-height: 22px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; border: 3px solid var(--bg); }
+.wu-badge svg { width: 52%; height: 52%; }
 .wu-badge.ok { background: #2fa84f; }
 .wu-badge.new { background: #2b7de9; }
 .wu-badge.err { background: var(--err); }
 .wu-badge.off { background: #5b6678; }
 .wu-state { flex: 1; min-width: 0; }
-.wu-state h2 { font-size: 20px; font-weight: 600; color: var(--text); margin: 0; }
-.wu-sub { color: var(--muted); font-size: 12.5px; margin-top: 3px; overflow-wrap: anywhere; }
-.wu-checking { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
-.wu-bar { flex: 1; min-width: 160px; max-width: 440px; height: 3px; border-radius: 2px; background: rgba(76,194,255,.18); overflow: hidden; position: relative; }
-.wu-bar i { position: absolute; top: 0; bottom: 0; width: 35%; background: #4cc2ff; border-radius: 2px; animation: wu-slide 1.3s ease-in-out infinite; }
+.wu-state h2 { font-size: clamp(17px, 0.9rem + 0.9cqi, 30px); line-height: 1.2; font-weight: 600; color: var(--text); margin: 0; overflow-wrap: anywhere; }
+.wu-sub { color: var(--muted); font-size: clamp(12px, 0.7rem + 0.2cqi, 14px); margin-top: 3px; overflow-wrap: anywhere; }
+.wu-checking { display: flex; align-items: center; gap: 8px var(--wu-gap); flex-wrap: wrap; }
+.wu-bar { flex: 1 1 160px; min-width: 120px; max-width: min(100%, 44cqi); height: clamp(3px, 0.3cqi, 5px); border-radius: 3px;
+  background: rgba(76,194,255,.18); overflow: hidden; position: relative; }
+.wu-bar i { position: absolute; top: 0; bottom: 0; width: 35%; background: #4cc2ff; border-radius: 3px; animation: wu-slide 1.3s ease-in-out infinite; }
 @keyframes wu-slide { from { left: -35%; } to { left: 100%; } }
-.wu-btn { flex: none; font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 5px; border: 1px solid #4cc2ff; background: #4cc2ff;
-  color: #02111d; cursor: pointer; }
+.wu-bar.determinate i { animation: none; left: 0; transition: width .4s ease; }
+.wu-full { flex-basis: 100%; }
+.wu-btn { flex: none; font: inherit; font-size: clamp(13px, 0.75rem + 0.15cqi, 15px); padding: clamp(7px, 0.7cqi, 10px) clamp(14px, 1.6cqi, 22px);
+  border-radius: 5px; border: 1px solid #4cc2ff; background: #4cc2ff; color: #02111d; cursor: pointer; white-space: nowrap; }
 .wu-btn:hover:not(:disabled) { background: #6fd0ff; }
 .wu-btn:disabled { background: var(--panel-3); border-color: var(--border-2); color: var(--muted); cursor: default; }
-.wu-section { font-weight: 600; color: var(--text); margin: 6px 0 8px; font-size: 13px; }
-.wu-card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 4px; }
-.wu-row { display: flex; align-items: center; gap: 16px; padding: 14px 18px; min-height: 64px; }
+.wu-section { font-weight: 600; color: var(--text); margin: 6px 0 8px; font-size: clamp(13px, 0.75rem + 0.2cqi, 15px); }
+.wu-card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 4px; min-width: 0; }
+.wu-row { display: flex; align-items: center; gap: clamp(12px, 1.4cqi, 20px); padding: var(--wu-pad) calc(var(--wu-pad) + 4px); min-height: 64px; }
 .wu-row > svg { color: var(--text-2); flex: none; }
 .wu-row .wu-text { flex: 1; min-width: 0; }
 .wu-row .wu-text b { font-weight: 500; color: var(--text); }
-.wu-avail { margin-bottom: 18px; }
-.wu-avail-h { padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.wu-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.wu-info .wu-card { margin-bottom: 0; }
+.wu-avail { margin-bottom: clamp(14px, 2cqi, 26px); }
+.wu-avail-h { padding: calc(var(--wu-pad) - 2px) calc(var(--wu-pad) + 4px); border-bottom: 1px solid var(--border); }
 .wu-avail-h b { font-weight: 500; color: var(--text); }
-.wu-avail-row { display: flex; align-items: center; gap: 16px; padding: 12px 18px; flex-wrap: wrap; }
-.wu-avail-row > span:first-child { flex: 1; min-width: 0; }
-.wu-links { display: flex; gap: 14px; }
-.wu-bar.determinate i { animation: none; left: 0; transition: width .4s ease; }
-.wu-full { flex-basis: 100%; }
-.wu-fail { border-color: var(--err); margin-bottom: 18px; }
+.wu-avail-row { display: flex; align-items: center; gap: 10px clamp(12px, 1.6cqi, 22px); padding: calc(var(--wu-pad) - 2px) calc(var(--wu-pad) + 4px); flex-wrap: wrap; }
+.wu-avail-row > span:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.wu-links { display: flex; gap: 14px; flex-wrap: wrap; }
+.wu-fail { border-color: var(--err); margin-bottom: clamp(14px, 2cqi, 26px); }
 .wu-fail > svg { color: var(--err); }
+/* wide: information cards side by side */
+@container wu (min-width: 1100px) {
+  .wu-info { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .wu-info .wu-row { align-items: flex-start; }
+}
+@container wu (min-width: 760px) and (max-width: 1099.98px) {
+  .wu-info { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wu-info .wu-row { align-items: flex-start; }
+  .wu-info .wu-card:last-child { grid-column: 1 / -1; }
+}
+/* narrow: the button goes under the status, full width */
+@container wu (max-width: 560px) {
+  .wu-hero { flex-wrap: wrap; }
+  .wu-state { flex-basis: calc(100% - var(--wu-glyph) - var(--wu-gap)); }
+  .wu-hero > .wu-btn, .wu-avail-row > .wu-btn { flex: 1 1 100%; }
+  .wu-row { flex-wrap: wrap; }
+  .wu-row .wu-text { flex-basis: calc(100% - 40px); }
+  .wu-row > .badge { margin-left: 36px; }
+}

@@ -155,7 +155,7 @@ function UpdateTab() {
           <div className="wu-avail-row">
             <span>LSX-VE {data.latest.version} (build <span className="mono">{data.latest.build}</span>)
               {data.latest.released ? ` — released ${data.latest.released}` : ""}
-              {data.latest.package ? <span className="muted"> · {bytes(data.latest.package.size)}</span> : null}</span>
+              {data.latest.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}</span>
             <span className="wu-links">
               {data.latest.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
               {data.latest.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
@@ -171,6 +171,7 @@ function UpdateTab() {
       )}
 
       <div className="wu-section">More information</div>
+      <div className="wu-info">
       <div className="wu-card wu-row">
         <Icon name="info" size={20} />
         <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span>
@@ -187,6 +188,7 @@ function UpdateTab() {
         <Icon name="shield" size={20} />
         <div className="wu-text"><b>You decide when to install</b>
           <div className="wu-sub">The daily check only reports a new release. Installing updates the LSX-VE software (backend, web console, services) and restarts the management services; Rocky Linux packages are not changed.</div></div>
+      </div>
       </div>
 
       {confirm && data.latest && (

@@ -30,7 +30,8 @@ EVENT_SEVERITY = {"crashed": "error", "stopped": "info", "started": "info", "sus
                   "defined": "info", "undefined": "warning", "shutdown": "info", "pmsuspended": "info"}
 EVENT_TEXT = {"started": "powered on", "stopped": "powered off", "shutdown": "shut down", "suspended": "paused",
               "resumed": "resumed", "crashed": "crashed", "defined": "configuration saved", "undefined": "unregistered",
-              "pmsuspended": "suspended by guest"}
+              "pmsuspended": "suspended by guest",
+              "installed": "finished installing its guest OS: the installation ISO was ejected and it now boots from its hard disk"}
 
 
 def bootstrap_admin(db: dbm.Database) -> None:

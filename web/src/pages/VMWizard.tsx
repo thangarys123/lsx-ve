@@ -32,6 +32,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
     ? { datastore: initialDisk.datastore, size_gib: 0, bus: "sata", provisioning: "thin", existing: initialDisk.existing }
     : { datastore: "", size_gib: 32, bus: "virtio", provisioning: "thin" }]);
   const [iso, setIso] = useState("");
+  const [autoEject, setAutoEject] = useState(true);
   const [nics, setNics] = useState<NicSpec[]>([{ type: "network", source: "default", model: "virtio" }]);
   const [firmware, setFirmware] = useState("uefi");
   const [secureBoot, setSecureBoot] = useState(false);
@@ -108,7 +109,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
     const body = {
       name, description: desc, os_type: osType, os_variant: osVariant, vcpus, memory_mib: memMiB,
       firmware, secure_boot: firmware === "uefi" && secureBoot, tpm, disks: disks.map((d) => d.existing ? { datastore: d.datastore, bus: d.bus, existing: d.existing } : d),
-      iso: iso || undefined, nics, boot_order: boot, autostart, power_on: powerOn,
+      iso: iso || undefined, auto_eject: !!iso && autoEject, nics, boot_order: boot, autostart, power_on: powerOn,
     };
     const r = await run(() => api.post("/api/v1/vms", body), "Create task submitted");
     if (r) onClose();
@@ -242,6 +243,12 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                   {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name} ({bytes(x.capacity)})</option>)}
                 </select>
               </Field>
+              {iso && (
+                <label className="check" title="Detected when the guest, after running for a few minutes, restarts or shuts down by itself, or its QEMU guest agent connects">
+                  <input type="checkbox" checked={autoEject} onChange={(e) => setAutoEject(e.target.checked)} />
+                  Eject the ISO and boot from the hard disk once the guest OS is installed
+                </label>
+              )}
               <h3 style={{ marginTop: 8 }}>Network adapters</h3>
               {nics.map((n, i) => (
                 <div key={i} className="row" style={{ alignItems: "flex-end" }}>
@@ -303,7 +310,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                 <div>CPU / memory</div><div>{vcpus} vCPU · {mib(memMiB)}</div>
                 <div>Disks</div><div>{disks.length === 0 ? "none" : disks.map((d, i) => <div key={i}>{d.existing ? `existing ${d.existing}` : `${d.size_gib} GiB ${d.provisioning}`} on {d.datastore} ({d.bus})</div>)}</div>
                 <div>New storage</div><div>{totalNew} GiB {disks.some((d) => d.provisioning === "thin") ? "(thin — allocated on demand)" : ""}</div>
-                <div>CD/DVD</div><div>{iso || "empty"}</div>
+                <div>CD/DVD</div><div>{iso || "empty"}{iso && autoEject ? " — ejected after the installation, then boots from the hard disk" : ""}</div>
                 <div>Network</div><div>{nics.length === 0 ? "none" : nics.map((n, i) => <div key={i}>{n.source} ({n.model})</div>)}</div>
                 <div>Firmware</div><div>{firmware.toUpperCase()}{firmware === "uefi" && secureBoot ? " with Secure Boot" : ""}{tpm ? " · vTPM 2.0" : ""}</div>
                 <div>Boot order</div><div>{boot.map((b) => BOOT_LABEL[b]).join(" → ")}</div>

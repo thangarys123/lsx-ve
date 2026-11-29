@@ -232,6 +232,63 @@ class DomainXml(unittest.TestCase):
         with self.assertRaises(v.ValidationError):
             validate_spec({"name": "../etc", "vcpus": 1, "memory_mib": 512})
 
+    def test_finish_install_ejects_iso_and_boots_disk(self):
+        """After the guest OS is installed: ISO out of the drive, hard disk first, marker gone."""
+        import types
+        from lsxve.api.routes_vm import validate_spec
+        from lsxve.hv import driver
+        spec = validate_spec({"name": "lin01", "vcpus": 1, "memory_mib": 1024, "boot_order": ["cdrom", "disk", "network"]})
+        iso = "/lsxve/iso/rocky.iso"
+        xml = domxml.tostring(domxml.build_domain(spec, "kvm", [{"path": "/lsxve/datastores/d1/lin01.qcow2", "block": False,
+                                                                  "format": "qcow2", "bus": "virtio"}], iso, False, "admin"))
+        info = domxml.parse_domain(xml)
+        self.assertEqual(info["install_media"], iso)
+        self.assertEqual(info["boot_order"][0], "cdrom")
+        no = validate_spec({"name": "lin02", "vcpus": 1, "memory_mib": 1024, "auto_eject": False})
+        self.assertIsNone(domxml.parse_domain(domxml.tostring(domxml.build_domain(no, "kvm", [], iso, False, "a")))["install_media"])
+        self.assertEqual(domxml.disk_first(["cdrom", "disk", "network"]), ["disk", "cdrom", "network"])
+
+        class Dom:
+            def __init__(self, x): self.x = x
+            def isPersistent(self): return True
+            def isActive(self): return False
+            def XMLDesc(self, flags): return self.x
+            def name(self): return "lin01"
+            def info(self): return [5]
+            def updateDeviceFlags(self, dev, flags):
+                import xml.etree.ElementTree as ET
+                root, new = ET.fromstring(self.x), ET.fromstring(dev)
+                devs = root.find("devices")
+                for i, d in enumerate(list(devs)):
+                    if d.tag == "disk" and d.find("target").get("dev") == new.find("target").get("dev"):
+                        devs.remove(d)
+                        devs.insert(i, new)
+                self.x = domxml.tostring(root)
+        dom = Dom(xml)
+        conn = types.SimpleNamespace(lookupByUUIDString=lambda u: dom, defineXMLFlags=lambda x, f: setattr(dom, "x", x))
+        fake = types.SimpleNamespace(VIR_DOMAIN_XML_SECURE=1, VIR_DOMAIN_XML_INACTIVE=2, VIR_DOMAIN_AFFECT_LIVE=1,
+                                     VIR_DOMAIN_AFFECT_CONFIG=2, VIR_DOMAIN_DEVICE_MODIFY_FORCE=4, libvirtError=RuntimeError)
+        saved = driver.libvirt
+        events = []
+        try:
+            driver.libvirt = fake
+            hv = driver.Hypervisor.__new__(driver.Hypervisor)
+            hv.conn = lambda: conn
+            hv.on_domain_event = events.append
+            hv._started = {"u1": 1000.0}
+            self.assertIsNone(hv.finish_install("u1", "reboot", 1060.0))         # 60 s after power on: too early
+            self.assertEqual(domxml.parse_domain(dom.x)["install_media"], iso)
+            res = hv.finish_install("u1", "shutdown", 1600.0)
+            after = domxml.parse_domain(dom.x)
+            self.assertIsNone(after["install_media"])
+            self.assertTrue(all(not c["path"] for c in after["cdroms"]))        # ISO ejected
+            self.assertEqual(after["boot_order"][0], "disk")                    # hard disk boots first
+            self.assertEqual(res["iso"], "rocky.iso")
+            self.assertEqual(events[-1]["event"], "installed")
+            self.assertIsNone(hv.finish_install("u1", "agent"))                 # done once only
+        finally:
+            driver.libvirt = saved
+
     def test_guest_agent_channel_state(self):
         from lsxve.api.routes_vm import validate_spec
         spec = validate_spec({"name": "lin01", "vcpus": 1, "memory_mib": 1024})

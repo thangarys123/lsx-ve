@@ -99,6 +99,8 @@ def validate_spec(body: dict) -> dict:
         "boot_order": _boot_order(body.get("boot_order", ["cdrom", "disk", "network"])),
         "autostart": v.boolean(body.get("autostart", False), "autostart"),
         "power_on": v.boolean(body.get("power_on", False), "power_on"),
+        # eject the installation ISO and boot from the hard disk once the guest OS is installed
+        "auto_eject": v.boolean(body.get("auto_eject", True), "auto_eject"),
         "cpu_hotadd": v.boolean(body.get("cpu_hotadd", False), "cpu_hotadd"),
         "mem_hotadd": v.boolean(body.get("mem_hotadd", False), "mem_hotadd"),
         "hostdevs": v.list_of(body.get("hostdevs", []), "hostdevs", _hostdev, 8),

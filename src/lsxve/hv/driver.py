@@ -7,6 +7,7 @@ All methods are blocking and are called from worker threads (tasks) or via
 from __future__ import annotations
 
 import os
+import queue
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -60,6 +61,10 @@ class Hypervisor:
         self._guest_cache: Dict[str, tuple] = {}
         self.last_error: Optional[str] = None
         self._caps_cache: Optional[dict] = None
+        # end of a guest OS installation (eject the ISO, boot from disk): events queue it, a worker does it
+        self._started: Dict[str, float] = {}
+        self._install_q: "queue.Queue[tuple]" = queue.Queue()
+        self._install_worker: Optional[threading.Thread] = None
         if HAVE_LIBVIRT:
             libvirt.registerErrorHandler(lambda *a: None, None)  # silence stderr spam
             try:
@@ -106,6 +111,7 @@ class Hypervisor:
                 c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_LIFECYCLE, self._lifecycle_cb, None)
                 if hasattr(libvirt, "VIR_DOMAIN_EVENT_ID_AGENT_LIFECYCLE"):
                     c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_AGENT_LIFECYCLE, self._agent_cb, None)
+                c.domainEventRegisterAny(None, libvirt.VIR_DOMAIN_EVENT_ID_REBOOT, self._reboot_cb, None)
             except libvirt.libvirtError as e:  # pragma: no cover
                 LOG.warning("cannot register domain events: %s", e)
             self._conn = c
@@ -130,13 +136,32 @@ class Hypervisor:
         try:
             u = dom.UUIDString()
             self._guest_cache.pop(u, None)
+            if state == 1:                      # connected: an installed OS with the guest agent runs
+                self._queue_install_check(u, "agent")
             if self.on_domain_event:
                 self.on_domain_event({"uuid": u, "name": dom.name(), "event": "agent",
                                       "detail": state, "state": STATE_NAMES.get(dom.info()[0], "unknown")})
         except Exception:  # pragma: no cover
             LOG.exception("agent event callback failed")
 
+    def _reboot_cb(self, conn, dom, opaque):
+        """The guest restarted itself (as installers do when they are done)."""
+        try:
+            self._queue_install_check(dom.UUIDString(), "reboot")
+        except Exception:  # pragma: no cover
+            LOG.exception("reboot event callback failed")
+
     def _lifecycle_cb(self, conn, dom, event, detail, opaque):
+        try:
+            u = dom.UUIDString()
+            if event == 2:                      # started
+                self._started[u] = time.time()
+            elif event == 5:                    # stopped: detail 0 = the guest shut itself down
+                if detail == 0:
+                    self._queue_install_check(u, "shutdown")
+                self._started.pop(u, None)
+        except Exception:  # pragma: no cover
+            pass
         if self.on_domain_event:
             try:
                 state = STATE_NAMES.get(dom.info()[0], "unknown")
@@ -147,6 +172,69 @@ class Hypervisor:
                                       "event": EVENT_NAMES.get(event, str(event)), "detail": detail, "state": state})
             except Exception:  # pragma: no cover
                 LOG.exception("domain event callback failed")
+
+    # ------------------------------------------------- end of a guest OS installation
+    # A VM created with an ISO (and "eject after install", the default) carries the ISO's path as
+    # <lsxve:install-media>. When the guest has run for a while and then restarts or shuts down by itself,
+    # or its guest agent connects for the first time, the installation is over: the ISO is ejected (in the
+    # running VM and in its configuration) and the hard disk becomes the first boot device.
+    INSTALL_MIN_RUNTIME = 120          # seconds: a restart right after power on is not the end of an install
+
+    def _queue_install_check(self, uuid: str, why: str) -> None:
+        if not HAVE_LIBVIRT:
+            return
+        self._install_q.put((uuid, why, time.time()))
+        if self._install_worker is None or not self._install_worker.is_alive():
+            self._install_worker = threading.Thread(target=self._install_loop, name="install-finish", daemon=True)
+            self._install_worker.start()
+
+    def _install_loop(self) -> None:
+        # libvirt calls must not run inside libvirt event callbacks (they would block the event loop)
+        while True:
+            uuid, why, at = self._install_q.get()
+            try:
+                self.finish_install(uuid, why, at)
+            except Exception:  # noqa: BLE001
+                LOG.exception("finishing the installation of %s failed", uuid)
+
+    def finish_install(self, uuid: str, why: str = "manual", at: Optional[float] = None) -> Optional[dict]:
+        """Eject the installation ISO and boot from the hard disk, if the VM is still installing from it."""
+        try:
+            dom = self.conn().lookupByUUIDString(uuid)
+        except (libvirt.libvirtError, HypervisorError):
+            return None
+        if not dom.isPersistent():
+            return None
+        root = ET.fromstring(self._xml(dom, inactive=True))
+        cfg = domxml.parse_domain(domxml.tostring(root))
+        media = cfg.get("install_media")
+        if not media:
+            return None
+        started = self._started.get(uuid)
+        if why in ("reboot", "shutdown") and started and (at or time.time()) - started < self.INSTALL_MIN_RUNTIME:
+            return None                         # too early: a boot menu or an installer restarting itself
+        cd = next((c for c in cfg["cdroms"] if c.get("path") == media), None)
+        target = None
+        if cd is not None:
+            target = self._set_cdrom_media(dom, None, cd["target"])
+        root = ET.fromstring(self._xml(dom, inactive=True))       # after the eject
+        order = domxml.parse_domain(domxml.tostring(root))["boot_order"]
+        if cfg["disks"]:
+            domxml.apply_boot_order(root, domxml.disk_first(order))
+        domxml.clear_metadata(root, "install-media")
+        self.conn().defineXMLFlags(domxml.tostring(root), 0)
+        res = {"uuid": uuid, "name": dom.name(), "ejected": target, "iso": os.path.basename(media), "why": why,
+               "boot_order": domxml.disk_first(order) if cfg["disks"] else order}
+        LOG.info("installation of %s finished (%s): %s ejected from %s, boots from the hard disk",
+                 res["name"], why, res["iso"], target or "-")
+        if self.on_domain_event:
+            try:
+                state = STATE_NAMES.get(dom.info()[0], "unknown")
+            except libvirt.libvirtError:
+                state = "unknown"
+            self.on_domain_event({"uuid": uuid, "name": res["name"], "event": "installed", "detail": why,
+                                  "state": state, "iso": res["iso"]})
+        return res
 
     # --------------------------------------------------------------- capabilities
     def capabilities(self) -> dict:
@@ -351,7 +439,7 @@ class Hypervisor:
             "resources": {**{k: persistent[k] for k in ("cpu_shares", "cpu_quota_us", "mem_locked", "cpu_hotadd",
                                                         "vcpus_max", "video", "mem_hotadd", "mem_max_mib")},
                           "mem_dimms": live["mem_dimms"], "mem_slots": domxml.MEM_SLOTS},
-            "hostdevs": persistent["hostdevs"],
+            "hostdevs": persistent["hostdevs"], "install_media": persistent.get("install_media"),
             "autostart_cfg": self._autostart_cfg(dom, persistent),
             "pending_restart": pending, "guest_ips": ips, "guest_ip_source": ip_source,
             "guest": self._guest_info(dom, agent_state),

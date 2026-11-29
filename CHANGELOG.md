@@ -42,6 +42,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.1.12** (build 20261129-1531): a VM created with an installation ISO ejects it and puts the hard disk first in the boot order once the guest OS is installed (the guest restarts or shuts down by itself after running for 2+ minutes, or its guest agent connects); option in the Create VM wizard, on by default; published on the `releases` branch (no ISO).
+
 Update **1.1.11** (build 20261129-1514): the container console fills its window and follows every size change (window, full screen, fonts), and sends its size to the container's tty when it connects, so long lines no longer overwrite each other; published on the `releases` branch (no ISO).
 
 Update **1.1.10** (build 20261129-1507): Manage > Update also installs the Rocky Linux / EPEL updates of the ISO's packages (26 packages in this release, kernel 5.14.0-741.28.1.el9_9) with dnf from the host's own signed repositories; a new kernel shows Restart required (never restarts by itself); published on the `releases` branch (no ISO).

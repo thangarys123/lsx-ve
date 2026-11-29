@@ -146,6 +146,10 @@ def build_domain(spec: dict, domain_type: str, disks: List[dict], cdrom_path: Op
     ET.SubElement(lsx, f"{{{NS}}}os-variant").text = spec.get("os_variant", "")
     ET.SubElement(lsx, f"{{{NS}}}template").text = "false"
     ET.SubElement(lsx, f"{{{NS}}}created-by").text = created_by
+    if cdrom_path and spec.get("auto_eject", True):
+        # installing from this ISO: once the guest OS is installed, the hypervisor ejects it and boots
+        # from the hard disk (Hypervisor.finish_install)
+        ET.SubElement(lsx, f"{{{NS}}}install-media").text = cdrom_path
 
     if spec.get("mem_hotadd") and spec.get("mem_max_mib", 0) > spec["memory_mib"]:
         _sub(dom, "maxMemory", spec["mem_max_mib"], slots=MEM_SLOTS, unit="MiB")
@@ -655,7 +659,7 @@ def parse_domain(xml: str) -> dict:
         "memory_mib": int(mem_kib // 1024), "firmware": firmware, "secure_boot": secure, "tpm": tpm,
         "machine": (os_el.find("type").get("machine") if os_el is not None and os_el.find("type") is not None else ""),
         "os_type": mdv("os-type", "other"), "os_variant": mdv("os-variant"), "template": mdv("template") == "true",
-        "created_by": mdv("created-by"), "disks": disks, "cdroms": cdroms, "nics": nics, "graphics": graphics,
+        "created_by": mdv("created-by"), "install_media": mdv("install-media") or None, "disks": disks, "cdroms": cdroms, "nics": nics, "graphics": graphics,
         "boot_order": [k for _, k in sorted(boot)], "guest_agent": agent,
     }
 
@@ -671,6 +675,18 @@ def set_metadata(root: ET.Element, key: str, value: str) -> None:
     if el is None:
         el = ET.SubElement(vm, f"{{{NS}}}{key}")
     el.text = value
+
+
+def clear_metadata(root: ET.Element, key: str) -> None:
+    vm = root.find(f"metadata/{{{NS}}}vm")
+    if vm is not None:
+        for el in vm.findall(f"{{{NS}}}{key}"):
+            vm.remove(el)
+
+
+def disk_first(order: List[str]) -> List[str]:
+    """The boot order with the hard disk first, the other devices after it in their order."""
+    return ["disk"] + [k for k in (order or ["cdrom", "network"]) if k != "disk"]
 
 
 def apply_boot_order(root: ET.Element, order: List[str]) -> None:

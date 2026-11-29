@@ -225,7 +225,7 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           {hw.nics.map((n: any, i: number) => <HwRow key={n.mac} label={`Network adapter ${i + 1}`}>
             <Link to="/networking">{n.source}</Link> ({n.link === "up" ? "connected" : "disconnected"}) | <span className="mono">{n.mac}</span> · {n.model}
           </HwRow>)}
-          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}</HwRow>)}
+          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}{vm.install_media && c.path === vm.install_media && <div className="small muted">ejected automatically once the guest OS is installed; the VM then boots from its hard disk</div>}</HwRow>)}
           {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={`${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}><span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span> (passthrough)</HwRow>)}
           {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
           {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}

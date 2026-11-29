@@ -39,7 +39,8 @@ export function HostManage() {
    against the releases branch of the GitHub repository (every day at 17:00, or "Check for updates"),
    and "Download and install": a host task that downloads the update package, verifies it and lets
    lsxve-agent install it. The management services restart afterwards; VMs and containers keep running. */
-function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; spinning?: boolean }) {
+type Badge = "ok" | "new" | "off" | "err" | "warn";
+function SyncGlyph({ badge, spinning }: { badge?: Badge; spinning?: boolean }) {
   return (
     <div className={cls("wu-glyph", spinning && "spin")}>
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
@@ -59,7 +60,7 @@ function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; 
       </svg>
       {badge && !spinning && (
         <span className={cls("wu-badge", badge)}>
-          <Icon name={badge === "ok" ? "check" : badge === "new" ? "down" : badge === "err" ? "error" : "info"} size={14} />
+          <Icon name={badge === "ok" ? "check" : badge === "new" ? "down" : badge === "err" ? "error" : badge === "warn" ? "warn" : "info"} size={14} />
         </span>
       )}
     </div>
@@ -86,6 +87,8 @@ function UpdateTab() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [polled, setPolled] = useState<Task | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
+  const [askReboot, setAskReboot] = useState(false);
+  const [rebooting, setRebooting] = useState(false);
 
   // an install started earlier (or from another browser) is picked up when the page opens
   useEffect(() => {
@@ -125,6 +128,15 @@ function UpdateTab() {
     }, 3000);
     return () => window.clearInterval(t);
   }, [restarting]);
+  // host restart (only ever started by the user): wait until the host went away and answers again
+  useEffect(() => {
+    if (!rebooting) return;
+    let down = false;
+    const t = window.setInterval(() => {
+      api.get("/api/v1/public/info").then(() => { if (down) window.location.reload(); }).catch(() => { down = true; });
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [rebooting]);
 
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
@@ -143,7 +155,7 @@ function UpdateTab() {
   const phase = updatePhase(task, restarting !== null);
   const phaseText = phase.pct === null ? phase.label : `${phase.label} - ${phase.pct}%`;
 
-  let badge: "ok" | "new" | "off" | "err" = "off";
+  let badge: Badge = "off";
   let title = "Updates switched off";
   let sub = "This host does not look for new LSX-VE releases.";
   if (data.enabled) {
@@ -152,15 +164,29 @@ function UpdateTab() {
     else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last + next; }
     else { badge = "off"; title = "Not checked for updates yet"; sub = `Next check ${data.next_check ? ts(data.next_check) : "today at 17:00"}`; }
   }
+  const pending = !!data.reboot_pending && !rebooting;
+  if (pending && !installing && restarting === null) {
+    badge = "warn"; title = "Restart required";
+    sub = "The host restarts only when you choose: restart it to finish the update. Running virtual machines are shut down and started again by their autostart settings.";
+  }
   const updating = installing || restarting !== null;
-  const working = busy || updating;
+  const working = busy || updating || rebooting;
+  const canPower = can("host.power");
+  const reboot = async () => {
+    setAskReboot(false);
+    const r = await run(() => api.post("/api/v1/host/power", { action: "reboot", confirm: data.hostname, reason: `Finish the LSX-VE ${data.version} update` }), "The host is restarting");
+    if (r !== undefined) setRebooting(true);
+  };
 
   return (
     <div className="wu">
       <div className="wu-hero">
         <SyncGlyph badge={badge} spinning={working} />
         <div className="wu-state">
-          {updating ? (
+          {rebooting ? (
+            <><h2>Restarting the host…</h2>
+              <div className="wu-sub">The console reloads when the host is back. This takes a few minutes; virtual machines start again by their autostart settings.</div></>
+          ) : updating ? (
             <><h2>{restarting !== null ? "Restarting to finish the update" : "Updates are being installed"}</h2>
               <div className="wu-sub">{restarting !== null
                 ? `LSX-VE ${target} is installed. The console reloads when the host answers again; virtual machines and containers keep running.`
@@ -171,7 +197,13 @@ function UpdateTab() {
             <><h2>{title}</h2><div className="wu-sub">{sub}</div></>
           )}
         </div>
-        {!updating && (
+        {pending && !updating && (
+          <button className="wu-btn" disabled={working || !canPower || !data.hostname} onClick={() => setAskReboot(true)}
+            title={!canPower ? "Requires the host power permission" : undefined}>
+            Restart now
+          </button>
+        )}
+        {!updating && !pending && !rebooting && (
           <button className="wu-btn" disabled={!data.enabled || working || !allowed} onClick={check}
             title={!data.enabled ? "Updates are switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
             Check for updates
@@ -186,7 +218,20 @@ function UpdateTab() {
         </div>
       )}
 
-      {data.enabled && ((data.available && data.latest) || updating) && !busy && (
+      {pending && !updating && (
+        <div className="wu-card wu-avail">
+          <div className="wu-avail-row">
+            <span className="wu-item">
+              <Icon name="refresh" size={18} />
+              <span>LSX-VE {data.version} (build <span className="mono">{data.build}</span>)
+                {data.reboot_reasons?.length ? <div className="wu-sub">Takes effect after a restart: {data.reboot_reasons.join(", ")}</div> : null}</span>
+            </span>
+            <span className="wu-pending">Pending restart</span>
+          </div>
+        </div>
+      )}
+
+      {data.enabled && ((data.available && data.latest) || updating) && !busy && !rebooting && (
         <div className="wu-card wu-avail">
           <div className="wu-avail-h">
             <div><b>{updating ? "Installing updates" : "Available updates"}</b>
@@ -224,6 +269,12 @@ function UpdateTab() {
             )}
           </div>
         </div>
+      )}
+
+      {askReboot && (
+        <Confirm title={`Restart ${data.hostname}`} confirmLabel="Restart now"
+          message="The host restarts now to finish the LSX-VE update. Running virtual machines are shut down (stop action and order from Autostart) and containers are stopped; those with autostart start again. The web console is unavailable for a few minutes."
+          onConfirm={reboot} onClose={() => setAskReboot(false)} />
       )}
 
       <div className="wu-section">More information</div>

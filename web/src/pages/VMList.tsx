@@ -8,7 +8,7 @@ import { useSession } from "../session";
 import { Btn, DataTable, Dropdown, ErrorBox, Panel, useAction, useAsync, VmState } from "../ui";
 import { mib, OS_LABEL, pct } from "../util";
 import { CloneDialog, DeleteDialog, VmPowerButtons } from "./vmActions";
-import { VMWizard } from "./VMWizard";
+import { CreateVm } from "./NewVm";
 
 export function VMList() {
   const { can } = useSession();
@@ -83,7 +83,7 @@ export function VMList() {
             { key: "has_snapshots", label: "Snapshots", render: (r: any) => r.has_snapshots ? <Icon name="snapshot" size={14} /> : "" },
           ]} />
       </Panel>
-      {wizard && <VMWizard onClose={() => { setWizard(false); reload(); }} />}
+      {wizard && <CreateVm onClose={() => { setWizard(false); reload(); }} />}
       {one && (dlg === "clone" || dlg === "template" || dlg === "deploy") && <CloneDialog vm={one} mode={dlg} onClose={() => setDlg(null)} />}
       {one && dlg === "delete" && <DeleteDialog vm={one} onClose={() => { setDlg(null); setSel([]); }} />}
     </div>

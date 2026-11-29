@@ -361,6 +361,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-badge.new { background: #2b7de9; }
 .wu-badge.err { background: var(--err); }
 .wu-badge.off { background: #5b6678; }
+.wu-badge.warn { background: #f0a020; color: #1d1300; }
 .wu-state { flex: 1; min-width: 0; }
 .wu-state h2 { font-size: clamp(17px, 0.9rem + 0.9cqi, 30px); line-height: 1.2; font-weight: 600; color: var(--text); margin: 0; overflow-wrap: anywhere; }
 .wu-sub { color: var(--muted); font-size: clamp(12px, 0.7rem + 0.2cqi, 14px); margin-top: 3px; overflow-wrap: anywhere; }
@@ -396,6 +397,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-item > svg { color: #4cc2ff; flex: none; margin-top: 2px; }
 .wu-progress { flex: 0 1 clamp(180px, 24cqi, 320px); display: flex; flex-direction: column; gap: 7px; min-width: 160px; }
 .wu-progress-label { color: var(--text); font-size: clamp(12.5px, 0.72rem + 0.15cqi, 14px); font-variant-numeric: tabular-nums; }
+.wu-pending { color: var(--text-2); font-size: clamp(12.5px, 0.72rem + 0.15cqi, 14px); white-space: nowrap; }
 .wu-progress .wu-bar { flex: none; width: 100%; max-width: none; min-width: 0; }
 /* narrow: the button goes under the status, full width */
 @container wu (max-width: 560px) {
@@ -430,3 +432,14 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
   .tb-user { max-width: 9ch; }
   .topbar { gap: 8px; }
 }
+
+/* Create VM: creation type and OVA / OVF package lists (selectable rows, like ESXi's "Select creation type") */
+.ctype { display: flex; flex-direction: column; gap: 6px; }
+.ctype-opt { display: flex; align-items: flex-start; gap: 14px; width: 100%; text-align: left; font: inherit; color: var(--text-2);
+  padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--panel); cursor: pointer; }
+.ctype-opt:hover { border-color: var(--border-2); background: var(--panel-2); }
+.ctype-opt.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.ctype-opt > svg { flex: none; color: var(--accent); margin-top: 1px; }
+.ctype-opt > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.ctype-opt b { color: var(--text); font-weight: 600; }
+.ctype-opt.compact { padding: 8px 12px; }

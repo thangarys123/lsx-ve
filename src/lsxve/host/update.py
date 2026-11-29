@@ -95,6 +95,7 @@ def parse_manifest(data: object) -> dict:
     for k in ("url", "notes"):
         val = data.get(k)
         out[k] = val if isinstance(val, str) and RE_HTTPS.match(val) else None
+    out["reboot"] = data.get("reboot") is True          # the release needs a restart of the host
     rel = data.get("released")
     out["released"] = rel if isinstance(rel, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", rel) else None
     pkg = data.get("package")
@@ -206,7 +207,19 @@ def status() -> dict:
     st = {"product": PRODUCT, "version": __version__, "build": __build__, "enabled": enabled(),
           "checked": None, "latest": None, "available": False, "installable": False, "error": None,
           "source": url() or None, "repo": REPO, "schedule": f"daily at {CHECK_HOUR:02d}:00", "next_check": None,
-          "last_install": _read_json(INSTALL_FILE) or None}
+          "last_install": _read_json(INSTALL_FILE) or None, "reboot_pending": False, "reboot_reasons": []}
+    # a restart is pending when the last install asked for one and the host has not booted since;
+    # LSX-VE never restarts the host itself, the administrator does (Manage > Update > Restart now)
+    li = st["last_install"] or {}
+    if li.get("reboot_required") and isinstance(li.get("installed"), (int, float)):
+        from . import hardware
+        try:
+            booted = hardware.boot_time()
+        except Exception:   # noqa: BLE001 - no /proc/uptime (development mode)
+            booted = 0.0
+        st["reboot_pending"] = booted < li["installed"]
+        st["reboot_reasons"] = [r for r in (li.get("reboot_reasons") or []) if isinstance(r, str)][:10]
+        st["hostname"] = hardware.hostname()
     if not enabled():
         st["message"] = 'Updates are switched off on this host ("update_url": "off").'
         return st

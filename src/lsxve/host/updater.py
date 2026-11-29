@@ -170,10 +170,45 @@ def prepare(file: str, sha256: str, version: str) -> dict:
     return {"version": new_version, "build": new_build, "files": sum(1 for x in root.rglob("*") if x.is_file())}
 
 
+# Files that take effect only when the host boots: when an update changes one of them it asks for a
+# restart (Manage > Update shows "Restart required"). The host is never restarted by the update itself.
+BOOT_FILES = {
+    "packaging/etc/90-lsxve.sysctl": ("/usr/lib/sysctl.d/90-lsxve.conf", "kernel settings (sysctl)"),
+    "packaging/etc/lsxve-modprobe-bluetooth.conf": ("/etc/modprobe.d/lsxve-bluetooth.conf", "kernel modules"),
+    "packaging/etc/lsxve-logind.conf": ("/etc/systemd/logind.conf.d/90-lsxve.conf", "power and lid handling (logind)"),
+    "packaging/etc/lsxve-sleep.conf": ("/etc/systemd/sleep.conf.d/90-lsxve.conf", "sleep settings"),
+    "packaging/systemd/lsxve-init.service": ("/usr/lib/systemd/system/lsxve-init.service", "host start-up service"),
+}
+BOOT_CODE = "python/lsxve/core"            # lsxve-init: runs once per boot
+
+
+def _differs(a: Path, b: Path) -> bool:
+    try:
+        return a.read_bytes() != b.read_bytes()
+    except OSError:
+        return a.exists() != b.exists()
+
+
+def reboot_reasons(root: Path, installed_python: Path = PYTHON_DIR) -> list:
+    """What in the new release (root) only takes effect after a restart of the host."""
+    out = []
+    for rel, (target, what) in BOOT_FILES.items():
+        if (root / rel).exists() and _differs(root / rel, Path(target)):
+            out.append(what)
+    new_core, old_core = root / BOOT_CODE, installed_python / "core"
+    if new_core.is_dir():
+        names = {p.relative_to(new_core) for p in new_core.rglob("*.py")} | \
+                ({p.relative_to(old_core) for p in old_core.rglob("*.py")} if old_core.is_dir() else set())
+        if any(_differs(new_core / n, old_core / n) for n in names):
+            out.append("host start-up (lsxve-init)")
+    return out
+
+
 def install(version: str) -> dict:
     """Keep a copy of the running release, then run the new release's install-lsxve.sh."""
     root = _staged(version)
     new_version, new_build = _payload_version(root)
+    reasons = reboot_reasons(root)          # before the install overwrites the files it compares with
     previous = WORK_DIR / "previous"
     LOG.info("installing LSX-VE %s (build %s) over %s (build %s)", new_version, new_build, __version__, __build__)
     _backup(previous)
@@ -186,7 +221,7 @@ def install(version: str) -> dict:
         _restore(previous)
         raise
     record = {"version": new_version, "build": new_build, "previous": __version__, "previous_build": __build__,
-              "installed": time.time()}
+              "installed": time.time(), "reboot_required": bool(reasons), "reboot_reasons": reasons}
     shutil.rmtree(WORK_DIR / "staging", ignore_errors=True)
     # lsxve-api writes the record into its own /var/lib/lsxve/update (root writes nothing there)
     (WORK_DIR / "install.json").write_text(json.dumps(record))

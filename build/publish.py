@@ -59,7 +59,7 @@ def main() -> None:
     m = json.loads(latest.read_text(encoding="utf-8"))
     if (m.get("version"), m.get("build")) != (version, build) or not m.get("package"):
         sys.exit(f"{latest} describes {m.get('version')} build {m.get('build')}, not {version} build {build}")
-    if m["package"]["sha256"] != manifest.manifest(pkg)["package"]["sha256"]:
+    if m["package"]["sha256"] != manifest.manifest(pkg, bool(m.get("reboot")))["package"]["sha256"]:
         sys.exit(f"{pkg.name} does not match the checksum in {latest}")
     if git("status", "--porcelain", "--", "src", "web/src", "packaging"):
         print("warning: uncommitted changes in src/, web/src/ or packaging/ - the package was built from them",
@@ -85,7 +85,7 @@ def main() -> None:
         git("push", "--force", url, f"HEAD:refs/heads/{BRANCH}", cwd=t, capture=False)
     print(f"published: {manifest.RAW}/latest.json")
     if a.web:
-        print(f"web site copy: {manifest.write(Path(a.web) / 'update' / 'latest.json', pkg)}")
+        print(f"web site copy: {manifest.write(Path(a.web) / 'update' / 'latest.json', pkg, bool(m.get('reboot')))}")
 
 
 if __name__ == "__main__":

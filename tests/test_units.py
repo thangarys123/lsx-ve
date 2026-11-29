@@ -687,6 +687,9 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertEqual(bump.current(t), ("1.0.10", "20261129-1405"))
         self.assertEqual(bump.current(bump.bumped(t, "minor"))[0], "1.1.0")
         self.assertEqual(bump.current(bump.bumped(t, "major"))[0], "2.0.0")
+        self.assertEqual(bump.current(bump.with_version(t, "1.1.8"))[0], "1.1.8")   # --set
+        with self.assertRaises(SystemExit):
+            bump.with_version(t, "1.0.9")                                       # not higher: hosts would not update
         import lsxve
         self.assertRegex(lsxve.__build__, r"^\d{8}-\d{4}$")
         self.assertEqual(bump.current()[0], lsxve.__version__)
@@ -830,6 +833,51 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertEqual(proc._env({"LSXVE_UPDATE": "1"})["LSXVE_UPDATE"], "1")
         sh = (ROOT / "packaging/install-lsxve.sh").read_text()
         self.assertIn('if [ -n "${LSXVE_UPDATE:-}" ]; then', sh)
+
+    def test_reboot_detection_and_pending(self):
+        import tempfile
+        from lsxve.host import hardware, update, updater
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            new, old = t / "new", t / "installed"
+            (new / "python/lsxve/core").mkdir(parents=True)
+            (old / "core").mkdir(parents=True)
+            (new / "python/lsxve/core/init.py").write_text("a = 1\n")
+            (old / "core/init.py").write_text("a = 1\n")
+            sysctl = t / "90-lsxve.conf"
+            sysctl.write_text("x = 1\n")
+            (new / "packaging/etc").mkdir(parents=True)
+            (new / "packaging/etc/90-lsxve.sysctl").write_text("x = 1\n")
+            saved = dict(updater.BOOT_FILES)
+            try:
+                updater.BOOT_FILES.clear()
+                updater.BOOT_FILES["packaging/etc/90-lsxve.sysctl"] = (str(sysctl), "kernel settings (sysctl)")
+                self.assertEqual(updater.reboot_reasons(new, old), [])                    # nothing boot-related changed
+                (new / "packaging/etc/90-lsxve.sysctl").write_text("x = 2\n")
+                (new / "python/lsxve/core/init.py").write_text("a = 2\n")
+                self.assertEqual(updater.reboot_reasons(new, old),
+                                 ["kernel settings (sysctl)", "host start-up (lsxve-init)"])
+            finally:
+                updater.BOOT_FILES.clear()
+                updater.BOOT_FILES.update(saved)
+            # pending until the host has booted after the install; the update never restarts the host
+            saved_u = (update.INSTALL_FILE, update.config.load, hardware.boot_time)
+            try:
+                update.INSTALL_FILE = t / "install.json"
+                update.config.load = lambda: {}
+                update.INSTALL_FILE.write_text(json.dumps({"version": "1.1.8", "installed": 2000.0,
+                                                           "reboot_required": True, "reboot_reasons": ["kernel modules"]}))
+                hardware.boot_time = lambda: 1000.0
+                st = update.status()
+                self.assertTrue(st["reboot_pending"])
+                self.assertEqual(st["reboot_reasons"], ["kernel modules"])
+                hardware.boot_time = lambda: 3000.0                                      # restarted since
+                self.assertFalse(update.status()["reboot_pending"])
+            finally:
+                update.INSTALL_FILE, update.config.load, hardware.boot_time = saved_u
+        import manifest
+        self.assertTrue(update.parse_manifest(manifest.manifest(reboot=True))["reboot"])
+        self.assertFalse(update.parse_manifest(manifest.manifest())["reboot"])
 
     def test_manifest_and_compare(self):
         from lsxve.host import update

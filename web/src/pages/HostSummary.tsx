@@ -8,7 +8,7 @@ import { useSession } from "../session";
 import { Btn, Confirm, ErrorBox, Field, Loading, Meter, Panel, useAsync, useToast } from "../ui";
 import { bytes, bps, duration, pct } from "../util";
 import { MaintenanceDialog, useHostState } from "./HostAdmin";
-import { VMWizard } from "./VMWizard";
+import { CreateVm } from "./NewVm";
 
 export function HostSummary() {
   const { can } = useSession();
@@ -147,7 +147,7 @@ export function HostSummary() {
         </Panel>
       </div>
 
-      {wizard && <VMWizard onClose={() => setWizard(false)} />}
+      {wizard && <CreateVm onClose={() => setWizard(false)} />}
       {maintDlg && <MaintenanceDialog onClose={() => setMaint(false)} />}
       {power && <PowerDialog action={power} hostname={s.hostname} running={s.vms.running} onClose={() => setPower(null)} />}
     </div>

@@ -2,7 +2,7 @@
 
 # Both lines are rewritten by build/bump.py (every build of the ISO and every change):
 # the patch number goes up by one, the build is the time of the bump (YYYYMMDD-HHMM).
-__version__ = "1.0.14"
-__build__ = "20261129-1351"
+__version__ = "1.1.8"
+__build__ = "20261129-1357"
 PRODUCT = "LSX-VE"
 PRODUCT_LONG = "Linux Server eXtended - Virtualization Environment"

@@ -96,10 +96,18 @@ def register(ctx: Ctx) -> None:
             ctx.agent.call("host.update_prepare", timeout=300, file=name, sha256=pkg["sha256"], version=ver)
             tc.progress(72, f"Installing LSX-VE {ver}")
             res = ctx.agent.call("host.update_install", timeout=1200, version=ver)
+            if latest.get("reboot"):                  # the release itself asks for a restart (build.py --reboot)
+                res["reboot_required"] = True
+                res["reboot_reasons"] = list(res.get("reboot_reasons") or []) + ["the release asks for a restart"]
+            before = update.status()               # a restart still pending from an earlier update stays pending
+            if before.get("reboot_pending"):
+                res["reboot_required"] = True
+                res["reboot_reasons"] = list(dict.fromkeys(list(before.get("reboot_reasons") or [])
+                                                           + list(res.get("reboot_reasons") or [])))
             try:
                 update.UPDATE_DIR.mkdir(parents=True, exist_ok=True)
                 update.INSTALL_FILE.write_text(json.dumps({k: res.get(k) for k in (
-                    "version", "build", "previous", "previous_build", "installed")}))
+                    "version", "build", "previous", "previous_build", "installed", "reboot_required", "reboot_reasons")}))
             except OSError:
                 pass
             ctx.bus.event("info", "host", f"LSX-VE {ver} installed (was {__version__}); "

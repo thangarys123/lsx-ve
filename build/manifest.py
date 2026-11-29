@@ -63,10 +63,12 @@ def package(payload: Path, out_dir: Path) -> Path:
     return dest
 
 
-def manifest(pkg: Optional[Path] = None) -> dict:
+def manifest(pkg: Optional[Path] = None, reboot: bool = False) -> dict:
     version, build = bump.current()
     m = {"product": "LSX-VE", "version": version, "build": build,
          "released": f"{build[0:4]}-{build[4:6]}-{build[6:8]}", "url": DOWNLOAD, "notes": NOTES}
+    if reboot:                 # hosts show "Restart required" after installing it (never restart on their own)
+        m["reboot"] = True
     if pkg is not None:
         if pkg.name != package_name(version):
             raise SystemExit(f"{pkg.name} is not the update package of LSX-VE {version}")
@@ -75,9 +77,9 @@ def manifest(pkg: Optional[Path] = None) -> dict:
     return m
 
 
-def write(path: Path, pkg: Optional[Path] = None) -> Path:
+def write(path: Path, pkg: Optional[Path] = None, reboot: bool = False) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest(pkg), indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(manifest(pkg, reboot), indent=2) + "\n", encoding="utf-8", newline="\n")
     return path
 
 

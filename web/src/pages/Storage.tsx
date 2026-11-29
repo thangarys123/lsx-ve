@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, enc, uploadFile, uploadIso } from "../api";
 import { Icon } from "../icons";
@@ -16,7 +16,7 @@ export function StoragePage() {
       <Tabs tabs={[["datastores", "Datastores"], ["browser", "Datastore browser"], ["isos", "ISO library"], ["devices", "Devices"], ["filesystems", "File systems & LVM"]]}
         value={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === "datastores" && <Datastores onBrowse={(n) => setParams({ tab: "browser", ds: n })} />}
-      {tab === "browser" && <Browser initial={params.get("ds") ?? "default"} />}
+      {tab === "browser" && <Browser initial={params.get("ds") ?? undefined} />}
       {tab === "isos" && <IsoLibrary />}
       {tab === "devices" && <Devices />}
       {tab === "filesystems" && <Filesystems />}
@@ -125,11 +125,19 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Browser({ initial }: { initial: string }) {
+function Browser({ initial }: { initial?: string }) {
   const { can } = useSession();
   const pools = useAsync(() => api.get<any[]>("/api/v1/storage/datastores"));
-  const [pool, setPool] = useState(initial);
-  const { data, error, reload } = useAsync(() => api.get<any[]>(`/api/v1/storage/datastores/${enc(pool)}/volumes`), [pool]);
+  // the datastore from the link (?ds=) if it exists, else the first active VM datastore: installed hosts
+  // have "datastore1", development hosts "default", so no name is assumed
+  const [pool, setPool] = useState("");
+  useEffect(() => {
+    const list = pools.data ?? [];
+    if (!list.length || list.some((p) => p.name === pool)) return;
+    const pick = list.find((p) => p.name === initial) ?? list.find((p) => p.active && !p.is_iso_library) ?? list[0];
+    setPool(pick.name);
+  }, [pools.data, initial]); // eslint-disable-line
+  const { data, error, reload } = useAsync(() => (pool ? api.get<any[]>(`/api/v1/storage/datastores/${enc(pool)}/volumes`) : Promise.resolve([] as any[])), [pool]);
   const [sel, setSel] = useState<string[]>([]);
   const [create, setCreate] = useState(false);
   const [resize, setResize] = useState(false);
@@ -440,7 +448,7 @@ function Filesystems() {
 }
 
 /* ------------------------------------------------------------------ import OVF / OVA / VMDK */
-function ImportVm({ pool, file, pools, onClose }: { pool: string; file: string; pools: any[]; onClose: () => void }) {
+export function ImportVm({ pool, file, pools, onClose }: { pool: string; file: string; pools: any[]; onClose: () => void }) {
   const info = useAsync(() => api.post("/api/v1/vms/import/inspect", { datastore: pool, file }));
   const nets = useAsync(() => api.get<any[]>("/api/v1/network/virtual").catch(() => []));
   const hv = useAsync(() => api.get("/api/v1/hypervisor"));

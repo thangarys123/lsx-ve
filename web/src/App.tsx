@@ -301,8 +301,9 @@ export interface UpdateStatus {
   latest: { version: string; build: string; released?: string | null; url?: string | null; notes?: string | null;
             package?: { url: string; sha256: string; size: number; file: string } | null } | null;
   error: string | null; message?: string; source?: string | null; installable?: boolean; repo?: string;
-  schedule?: string; next_check?: number | null;
-  last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number } | null;
+  schedule?: string; next_check?: number | null; reboot_pending?: boolean; reboot_reasons?: string[]; hostname?: string;
+  last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number;
+                  reboot_required?: boolean; reboot_reasons?: string[] } | null;
 }
 function useUpdateStatus(allowed: boolean): UpdateStatus | null {
   const [st, setSt] = useState<UpdateStatus | null>(null);

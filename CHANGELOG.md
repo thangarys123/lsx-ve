@@ -10,6 +10,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+ISO build **1.0.5** (build 20261129-0138), `verify_iso` 0 failures.
+
 ### Added
 - **A container needs a root password.** *Create container* requires the root password (with
   confirmation); the API and the agent refuse a container without one. There are no strength

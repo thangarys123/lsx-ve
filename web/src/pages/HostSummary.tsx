@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { TimeChart } from "../chart";
+import { CpuCoresPanel, MemoryPanel, SwapPanel } from "./perf";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { useSession } from "../session";
@@ -130,10 +131,8 @@ export function HostSummary() {
           <TimeChart times={recent.map((x) => x.ts)} series={[{ label: "Host CPU", color: "var(--chart-1)", values: recent.map((x) => x.cpu) }]}
             max={100} fmt={(n) => `${n.toFixed(0)}%`} height={140} />
         </Panel>
-        <Panel title="Memory" icon="memory" right={<span className="mono">{bytes(memUsed)} / {bytes(mem.total)}</span>}>
-          <TimeChart times={recent.map((x) => x.ts)} series={[{ label: "Consumed", color: "var(--chart-2)", values: recent.map((x) => x.mem_used) }]}
-            max={mem.total} fmt={(n) => bytes(n, 0)} height={140} />
-        </Panel>
+        <MemoryPanel data={recent} height={140} />
+        <CpuCoresPanel data={recent} />
         <Panel title="Network" icon="nic" right={<span className="mono">↓ {bps(last?.net_rx)} ↑ {bps(last?.net_tx)}</span>}>
           <TimeChart times={recent.map((x) => x.ts)} series={[
             { label: "Received", color: "var(--chart-1)", values: recent.map((x) => x.net_rx) },
@@ -146,6 +145,7 @@ export function HostSummary() {
             { label: "Write", color: "var(--chart-4)", values: recent.map((x) => x.disk_write) }]}
             fmt={(n) => bytes(n, 0) + "/s"} height={140} />
         </Panel>
+        <SwapPanel data={recent} height={110} className="span-all" />
       </div>
 
       {wizard && <CreateVm onClose={() => setWizard(false)} />}

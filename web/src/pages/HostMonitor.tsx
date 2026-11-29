@@ -2,7 +2,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-import { Spark, TimeChart } from "../chart";
+import { TimeChart } from "../chart";
+import { CpuCoresPanel, MemoryPanel, SwapPanel } from "./perf";
 import { Icon } from "../icons";
 import { EventRec, useLive, useLiveEvent } from "../live";
 import { useSession } from "../session";
@@ -55,55 +56,9 @@ function Performance() {
         <Panel title="CPU utilization" icon="cpu" right={<span className="mono">{pct(last?.cpu, 1)}</span>}>
           <TimeChart times={t} series={[{ label: "Usage", color: "var(--chart-1)", values: data.map((x) => x.cpu) }]} max={100} fmt={(n) => `${n.toFixed(0)}%`} height={180} />
         </Panel>
-        <Panel title="Memory" icon="memory" right={<span className="mono">{pct(last?.mem, 1)} in use</span>}>
-          {last?.memory ? (
-            <>
-              <TimeChart times={t} stacked max={last.mem_total} fmt={(n) => bytes(n, 0)} height={180} series={[
-                { label: "Used", color: "var(--chart-1)", values: data.map((x) => x.memory?.used ?? 0) },
-                { label: "Buffers", color: "var(--chart-4)", values: data.map((x) => x.memory?.buffers ?? 0) },
-                { label: "Cache", color: "var(--chart-3)", values: data.map((x) => x.memory?.cache ?? 0) },
-                { label: "Free", color: "var(--chart-2)", values: data.map((x) => x.memory?.free ?? 0) }]} />
-              <div className="mem-break">
-                {([["Total", last.mem_total, ""], ["Used by programs", last.memory.used, "var(--chart-1)"],
-                   ["Buffers", last.memory.buffers, "var(--chart-4)"], ["Cache", last.memory.cache, "var(--chart-3)"],
-                   ["Free", last.memory.free, "var(--chart-2)"], ["Available", last.memory.available, ""],
-                   ["Shared", last.memory.shared, ""]] as [string, number, string][]).map(([k, v, c]) => (
-                  <div key={k}><span>{c && <i style={{ background: c }} />}{k}</span>
-                    <b className="mono">{bytes(v, 1)}</b>
-                    <span className="muted small">{last.mem_total ? pct((100 * v) / last.mem_total, 0) : ""}</span></div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <TimeChart times={t} series={[{ label: "Consumed", color: "var(--chart-2)", values: data.map((x) => x.mem_used) }]}
-              max={last?.mem_total} fmt={(n) => bytes(n, 0)} height={180} />
-          )}
-        </Panel>
-        {last?.cpus && last.cpus.length > 0 && (
-          <Panel title={`CPU cores (${last.cpus.length} logical)`} icon="cpu" className="span-all"
-            right={<span className="muted small">busiest {pct(Math.max(...last.cpus), 0)}</span>}>
-            <div className="cpu-cores">
-              {last.cpus.map((v, i) => (
-                <div key={i} className="cpu-core" title={`CPU ${i}: ${v.toFixed(1)}%`}>
-                  <div className="cpu-core-h"><span>CPU {i}</span><b className="mono">{v.toFixed(0)}%</b></div>
-                  <Spark values={data.map((x) => x.cpus?.[i] ?? 0)} max={100} width={150} height={30}
-                    color={v >= 90 ? "var(--err)" : v >= 70 ? "var(--chart-3)" : "var(--chart-1)"} />
-                  <div className="cpu-core-bar"><i style={{ width: `${Math.min(100, v)}%`, background: v >= 90 ? "var(--err)" : v >= 70 ? "var(--chart-3)" : "var(--chart-1)" }} /></div>
-                </div>
-              ))}
-            </div>
-          </Panel>
-        )}
-        {last && last.swap_total !== undefined && (
-          <Panel title="Swap" icon="disk" right={<span className="mono">{last.swap_total ? `${bytes(last.swap_used ?? 0, 1)} of ${bytes(last.swap_total, 1)}` : "no swap"}</span>}>
-            {last.swap_total ? (
-              <TimeChart times={t} stacked max={last.swap_total} fmt={(n) => bytes(n, 0)} height={140} series={[
-                { label: "Used", color: "var(--chart-3)", values: data.map((x) => x.swap_used ?? 0) },
-                { label: "Free", color: "var(--chart-2)", values: data.map((x) => Math.max(0, (x.swap_total ?? 0) - (x.swap_used ?? 0))) }]} />
-            ) : <div className="muted small">This host has no swap space.</div>}
-            {last.swap_total ? <div className="muted small" style={{ marginTop: 6 }}>Swap cache: {bytes(last.swap_cached ?? 0, 1)} · heavy swap use slows virtual machines down; add memory or reduce VM memory</div> : null}
-          </Panel>
-        )}
+        <MemoryPanel data={data} />
+        <CpuCoresPanel data={data} />
+        <SwapPanel data={data} />
         <Panel title="Network throughput (physical NICs)" icon="nic">
           <TimeChart times={t} series={[
             { label: "Received", color: "var(--chart-1)", values: data.map((x) => x.net_rx) },

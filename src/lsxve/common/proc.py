@@ -29,6 +29,8 @@ ALLOWED = {
     "/usr/bin/tar", "/usr/bin/setsid", "/usr/bin/lxc-ls",
     # VM import / export, support bundles
     "/usr/bin/qemu-img", "/usr/bin/rpm", "/usr/sbin/sestatus",
+    # LSX-VE update (lsxve.host.updater): the release's own install-lsxve.sh, restart of the services
+    "/usr/bin/bash", "/usr/bin/systemd-run",
 }
 # commands that may be started on a terminal (interactive container console)
 TTY_ALLOWED = {("/usr/bin/setsid", "--ctty", "--wait", "/usr/bin/lxc-console")}
@@ -45,17 +47,28 @@ class CommandError(RuntimeError):
 
 
 def run(argv: Sequence[str], timeout: float = 30, input_text: Optional[str] = None,
-        check: bool = True, ok_codes: Sequence[int] = (0,)) -> subprocess.CompletedProcess:
+        check: bool = True, ok_codes: Sequence[int] = (0,),
+        extra_env: Optional[dict] = None) -> subprocess.CompletedProcess:
     if not argv or argv[0] not in ALLOWED:
         raise PermissionError(f"command not allowed: {argv[0] if argv else '<empty>'}")
     for a in argv:
         if not isinstance(a, str) or "\x00" in a:
             raise ValueError("invalid argument")
     cp = subprocess.run(list(argv), input=input_text, capture_output=True, text=True,
-                        timeout=timeout, env=_ENV, shell=False, close_fds=True)
+                        timeout=timeout, env=_env(extra_env), shell=False, close_fds=True)
     if check and cp.returncode not in ok_codes:
         raise CommandError(argv, cp.returncode, cp.stderr or cp.stdout)
     return cp
+
+
+def _env(extra: Optional[dict]) -> dict:
+    """The fixed environment plus a few named LSXVE_* flags (never PATH or loader variables)."""
+    env = dict(_ENV)
+    for k, v in (extra or {}).items():
+        if not (isinstance(k, str) and k.startswith("LSXVE_") and k.isupper() and isinstance(v, str)) or "\x00" in v:
+            raise ValueError("invalid environment variable")
+        env[k] = v
+    return env
 
 
 def spawn_on_tty(argv: Sequence[str], tty_fd: int) -> subprocess.Popen:

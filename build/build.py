@@ -561,7 +561,11 @@ def main() -> None:
     product_img()
     treeinfo()
     master(Path(a.output) / f"LSX-VE-{VERSION}-x86_64.iso")
-    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json')} (publish as update/latest.json on the web site)")
+    pkg = manifest.package(TREE / "lsxve", Path(a.output))
+    log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
+    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg)}")
+    log("publish the update for LSX-VE hosts: python build/publish.py "
+        "(releases branch on GitHub; --web ../lsx-ve-web also updates the web site copy)")
 
 
 if __name__ == "__main__":

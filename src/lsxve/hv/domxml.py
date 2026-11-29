@@ -75,15 +75,47 @@ def build_disk(path: str, block: bool, fmt: str, target: str, bus: str, boot: Op
     return d
 
 
-def build_cdrom(path: Optional[str], target: str, boot: Optional[int] = None) -> ET.Element:
+def build_cdrom(path: Optional[str], target: str, boot: Optional[int] = None, bus: str = "sata") -> ET.Element:
     d = ET.Element("disk", {"type": "file", "device": "cdrom"})
     _sub(d, "driver", name="qemu", type="raw")
     if path:
         _sub(d, "source", file=path)
-    _sub(d, "target", dev=target, bus="sata")
+    _sub(d, "target", dev=target, bus=bus)
     _sub(d, "readonly")
     if boot:
         _sub(d, "boot", order=boot)
+    return d
+
+
+def cdrom_elements(root: ET.Element) -> List[ET.Element]:
+    return [d for d in root.findall("devices/disk") if d.get("device") == "cdrom"]
+
+
+def cdrom_source(disk: Optional[ET.Element]) -> Optional[str]:
+    src = disk.find("source") if disk is not None else None
+    return (src.get("file") or src.get("dev") or None) if src is not None else None
+
+
+def cdrom_with_media(disk: ET.Element, path: Optional[str]) -> ET.Element:
+    """A copy of an existing CD/DVD <disk> with new media (None ejects it). Bus, target, boot order and
+    PCI/drive address stay as they are, so libvirt changes the media in place instead of rejecting a
+    different device; the tray is closed so the guest sees the disc at once."""
+    d = ET.fromstring(tostring(disk))
+    d.set("type", "file")
+    for tag in ("source", "backingStore"):
+        for el in d.findall(tag):
+            d.remove(el)
+    if path:
+        drv = d.find("driver")
+        d.insert(list(d).index(drv) + 1 if drv is not None else 0, ET.Element("source", {"file": path}))
+    tgt = d.find("target")
+    if tgt is not None:
+        if path:
+            tgt.set("tray", "closed")
+        else:
+            tgt.attrib.pop("tray", None)
+    if d.find("readonly") is None:
+        ET.SubElement(d, "readonly")
     return d
 
 

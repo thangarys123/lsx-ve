@@ -116,18 +116,24 @@ async def alarm_loop(ctx: Ctx) -> None:
 
 
 async def update_loop(ctx: Ctx) -> None:
-    """Ask the LSX-VE web site for a newer release once a day (only when update_url is set)."""
+    """Look for a newer release every day at 17:00 host time (update.CHECK_HOUR); a host that was off
+    then checks a few minutes after it starts. Nothing is installed automatically."""
     from ..host import update
-    await asyncio.sleep(300)
+    await asyncio.sleep(120)
+    announced = ""
     while True:
         try:
             if update.due():
                 st = await ctx.run(update.check)
-                if st.get("available") and st.get("latest"):
-                    LOG.info("LSX-VE %s (build %s) is available", st["latest"]["version"], st["latest"]["build"])
+                latest = st.get("latest") or {}
+                if st.get("available") and latest.get("version") != announced:
+                    announced = latest["version"]
+                    LOG.info("LSX-VE %s (build %s) is available", latest["version"], latest["build"])
+                    ctx.bus.event("info", "host", f"LSX-VE {latest['version']} is available "
+                                                  "(Manage > Update)", "host", "host", "system")
         except Exception:  # pragma: no cover
             LOG.exception("update check failed")
-        await asyncio.sleep(3600)
+        await asyncio.sleep(60)
 
 
 async def housekeeping(ctx: Ctx) -> None:

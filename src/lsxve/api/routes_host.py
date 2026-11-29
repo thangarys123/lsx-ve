@@ -56,7 +56,7 @@ def register(ctx: Ctx) -> None:
     async def public_info(req: Request) -> Response:
         return json_response({"product": PRODUCT, "version": __version__, "build": __build__, "hostname": hardware.hostname()})
 
-    # update check against the LSX-VE web site: prepared, switched off while update.UPDATE_URL is empty
+    # updates from the GitHub repository (host/update.py: check + download, host/updater.py: install)
     @handler
     async def update_status(req: Request) -> Response:
         return json_response(update.status())
@@ -64,11 +64,47 @@ def register(ctx: Ctx) -> None:
     @handler
     async def update_check(req: Request) -> Response:
         if not update.enabled():
-            raise HTTPError(409, 'The automatic update check is switched off on this host ("update_url": "off").')
+            raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
         st = await ctx.run(update.check)
         ctx.audit(req, "host.update.check", (st.get("latest") or {}).get("version", ""),
                   "failure" if st.get("error") else "success")
         return json_response(st)
+
+    @handler
+    async def update_install(req: Request) -> Response:
+        if not update.enabled():
+            raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
+        st = await ctx.run(update.check)            # always install what the source names right now
+        latest = st.get("latest") or {}
+        if st.get("error"):
+            raise HTTPError(502, f"The update source could not be read: {st['error']}", "update_source")
+        if not st.get("available"):
+            raise HTTPError(409, f"LSX-VE {__version__} (build {__build__}) is the latest release", "up_to_date")
+        if not st.get("installable"):
+            raise HTTPError(409, f"LSX-VE {latest.get('version')} has no update package in its manifest", "no_package")
+        pkg, user = latest["package"], req.username
+        target = f"LSX-VE {latest['version']}"
+
+        def run(tc):
+            tc.progress(1, f"Downloading LSX-VE {latest['version']} (build {latest['build']})")
+            name = update.download(pkg, lambda pct, msg: tc.progress(1 + pct * 70 // 100, msg))
+            tc.progress(75, "Installing (the management services restart afterwards)")
+            res = ctx.agent.call("host.update_apply", timeout=1200, file=name, sha256=pkg["sha256"],
+                                 version=latest["version"])
+            try:
+                update.UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+                update.INSTALL_FILE.write_text(json.dumps({k: res.get(k) for k in (
+                    "version", "build", "previous", "previous_build", "installed")}))
+            except OSError:
+                pass
+            ctx.bus.event("info", "host", f"LSX-VE {latest['version']} installed (was {__version__}); "
+                                          "management services are restarting", "host", target, user)
+            return res
+
+        ctx.audit(req, "host.update.install", latest["version"], "submitted")
+        t = ctx.tasks.submit("host.update", f"Install LSX-VE {latest['version']}", run, user, "host:update",
+                             target, "host")
+        return json_response(t, 202)
 
     @handler
     async def summary(req: Request) -> Response:
@@ -133,6 +169,7 @@ def register(ctx: Ctx) -> None:
     r.add("GET", "/api/v1/host/summary", summary, "host.view")
     r.add("GET", "/api/v1/host/update", update_status, "host.view")
     r.add("POST", "/api/v1/host/update/check", update_check, "host.config")
+    r.add("POST", "/api/v1/host/update/install", update_install, "host.config")
     r.add("GET", "/api/v1/host/hardware", hw, "host.view")
     r.add("GET", "/api/v1/host/metrics", metrics, "host.view")
     r.add("GET", "/api/v1/host/config", host_config, "host.view")

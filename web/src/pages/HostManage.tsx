@@ -3,9 +3,10 @@ import { useSearchParams } from "react-router-dom";
 import { api, enc } from "../api";
 import { Icon } from "../icons";
 import { useSession } from "../session";
+import { useLive } from "../live";
 import { AutostartTab, LockdownPanels, LoggingTab, SupportTab } from "./HostAdmin";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
-import { ago, cls, ts } from "../util";
+import { ago, bytes, cls, ts } from "../util";
 import type { UpdateStatus } from "../App";
 
 export function HostManage() {
@@ -33,10 +34,10 @@ export function HostManage() {
   );
 }
 
-/* Update: styled like a desktop OS update page. The installed release, the result of the update
-   check against the LSX-VE web site and links from the release manifest. The check is prepared in
-   the backend (lsxve.host.update) but switched off until an update address is configured; nothing
-   here downloads or installs anything. */
+/* Update: styled like a desktop OS update page. The installed release, the result of the last check
+   against the releases branch of the GitHub repository (every day at 17:00, or "Check for updates"),
+   and "Download and install": a host task that downloads the update package, verifies it and lets
+   lsxve-agent install it. The management services restart afterwards; VMs and containers keep running. */
 function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; spinning?: boolean }) {
   return (
     <div className={cls("wu-glyph", spinning && "spin")}>
@@ -66,54 +67,105 @@ function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; 
 
 function UpdateTab() {
   const { can } = useSession();
+  const { tasks } = useLive();
   const { data, error, reload } = useAsync(() => api.get<UpdateStatus>("/api/v1/host/update"));
   const { run, busy } = useAction();
+  const [confirm, setConfirm] = useState(false);
+  const [taskId, setTaskId] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState<string | null>(null);
+  const task = tasks.find((t) => (taskId ? t.id === taskId : t.kind === "host.update" && (t.state === "running" || t.state === "queued")));
+
+  // after a successful install the API restarts: wait for the new release to answer, then reload the console
+  useEffect(() => {
+    if (task?.state === "success" && restarting === null) setRestarting(task.result?.version ?? data?.latest?.version ?? "");
+  }, [task?.state]);
+  useEffect(() => {
+    if (restarting === null) return;
+    const t = window.setInterval(() => {
+      api.get<UpdateStatus>("/api/v1/host/update").then((st) => {
+        if (!restarting || st.version === restarting) window.location.reload();
+      }).catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [restarting]);
+
   if (error) return <ErrorBox error={error} />;
   if (!data) return <Loading />;
   const allowed = can("host.config");
+  const installing = !!task && (task.state === "running" || task.state === "queued");
+  const failed = task?.state === "error";
   const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
+  const install = async () => {
+    setConfirm(false);
+    const t = await run(() => api.post<{ id: string }>("/api/v1/host/update/install"));
+    if (t?.id) setTaskId(t.id);
+  };
   const last = data.checked ? `Last checked: ${ts(data.checked)} (${ago(data.checked)})` : "Not checked yet";
+  const next = data.next_check ? ` · next check ${ts(data.next_check)}` : "";
 
   let badge: "ok" | "new" | "off" | "err" = "off";
-  let title = "Update check switched off";
+  let title = "Updates switched off";
   let sub = "This host does not look for new LSX-VE releases.";
   if (data.enabled) {
-    if (data.available && data.latest) { badge = "new"; title = "An update is available"; sub = last; }
+    if (data.available && data.latest) { badge = "new"; title = "An update is available"; sub = last + next; }
     else if (data.error) { badge = "err"; title = "The last update check failed"; sub = `${last} — ${data.error}`; }
-    else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last; }
-    else { badge = "off"; title = "Not checked for updates yet"; sub = last; }
+    else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last + next; }
+    else { badge = "off"; title = "Not checked for updates yet"; sub = `Next check ${data.next_check ? ts(data.next_check) : "today at 17:00"}`; }
   }
+  const working = busy || installing || restarting !== null;
 
   return (
     <div className="wu">
       <div className="wu-hero">
-        <SyncGlyph badge={badge} spinning={busy} />
+        <SyncGlyph badge={badge} spinning={working} />
         <div className="wu-state">
-          {busy ? (
+          {restarting !== null ? (
+            <div className="wu-checking"><h2>Restarting the management services…</h2><div className="wu-bar"><i /></div>
+              <div className="wu-sub wu-full">LSX-VE {restarting} is installed. The console reloads when the host answers again.</div></div>
+          ) : installing ? (
+            <div className="wu-checking"><h2>Installing LSX-VE {data.latest?.version}…</h2>
+              <div className="wu-bar determinate"><i style={{ width: `${Math.max(2, task!.progress)}%` }} /></div>
+              <div className="wu-sub wu-full">{task!.message || "Starting"} ({task!.progress}%)</div></div>
+          ) : busy ? (
             <div className="wu-checking"><h2>Checking for updates…</h2><div className="wu-bar"><i /></div></div>
           ) : (
             <><h2>{title}</h2><div className="wu-sub">{sub}</div></>
           )}
         </div>
-        <button className="wu-btn" disabled={!data.enabled || busy || !allowed} onClick={check}
-          title={!data.enabled ? "The update check is switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
+        <button className="wu-btn" disabled={!data.enabled || working || !allowed} onClick={check}
+          title={!data.enabled ? "Updates are switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
           Check for updates
         </button>
       </div>
 
-      {data.enabled && data.available && data.latest && !busy && (
+      {failed && !working && (
+        <div className="wu-card wu-row wu-fail">
+          <Icon name="error" size={20} />
+          <div className="wu-text"><b>The update was not installed</b><div className="wu-sub">{task!.message}. The running release was kept.</div></div>
+        </div>
+      )}
+
+      {data.enabled && data.available && data.latest && !busy && restarting === null && (
         <div className="wu-card wu-avail">
           <div className="wu-avail-h">
             <div><b>Available updates</b>
-              <div className="wu-sub">LSX-VE is updated by installing the new release; this host only reports it.</div></div>
+              <div className="wu-sub">{data.installable ? "Downloaded from GitHub, verified (SHA-256) and installed by the host. Virtual machines and containers keep running."
+                : "This release has no update package; install it from the ISO."}</div></div>
           </div>
           <div className="wu-avail-row">
             <span>LSX-VE {data.latest.version} (build <span className="mono">{data.latest.build}</span>)
-              {data.latest.released ? ` — released ${data.latest.released}` : ""}</span>
+              {data.latest.released ? ` — released ${data.latest.released}` : ""}
+              {data.latest.package ? <span className="muted"> · {bytes(data.latest.package.size)}</span> : null}</span>
             <span className="wu-links">
               {data.latest.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
-              {data.latest.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">Download</a>}
+              {data.latest.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
             </span>
+            {data.installable && (
+              <button className="wu-btn" disabled={working || !allowed} onClick={() => setConfirm(true)}
+                title={!allowed ? "Requires the host configuration permission" : undefined}>
+                {installing ? "Installing…" : "Download and install"}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -121,20 +173,27 @@ function UpdateTab() {
       <div className="wu-section">More information</div>
       <div className="wu-card wu-row">
         <Icon name="info" size={20} />
-        <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span></div></div>
+        <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span>
+          {data.last_install?.installed ? <> · updated {ts(data.last_install.installed)} from {data.last_install.previous}</> : null}</div></div>
       </div>
       <div className="wu-card wu-row">
         <Icon name="globe" size={20} />
         <div className="wu-text"><b>Update source</b>
-          <div className="wu-sub">{data.enabled ? <>The LSX-VE web site, checked once a day (HTTPS, certificate verified): <span className="mono">{data.source}</span></> :
-            <>Switched off (<span className="mono">"update_url": "off"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span>). Remove that line and restart lsxve-api to check the LSX-VE web site once a day again.</>}</div></div>
+          <div className="wu-sub">{data.enabled ? <>GitHub, checked {data.schedule ?? "daily at 17:00"} (HTTPS, certificate verified): <span className="mono">{data.source}</span></> :
+            <>Switched off (<span className="mono">"update_url": "off"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span>). Remove that line and restart lsxve-api to check GitHub every day at 17:00 again.</>}</div></div>
         <span className={cls("badge", data.enabled ? "green" : "")}>{data.enabled ? "On" : "Off"}</span>
       </div>
       <div className="wu-card wu-row">
         <Icon name="shield" size={20} />
-        <div className="wu-text"><b>Nothing is installed automatically</b>
-          <div className="wu-sub">The check only reports a new release. Virtual machines and containers keep running.</div></div>
+        <div className="wu-text"><b>You decide when to install</b>
+          <div className="wu-sub">The daily check only reports a new release. Installing updates the LSX-VE software (backend, web console, services) and restarts the management services; Rocky Linux packages are not changed.</div></div>
       </div>
+
+      {confirm && data.latest && (
+        <Confirm title={`Install LSX-VE ${data.latest.version}`} confirmLabel="Download and install"
+          message={`LSX-VE ${data.latest.version} (build ${data.latest.build}) is downloaded from GitHub, verified and installed. The web console and the local console restart; virtual machines and containers keep running.`}
+          onConfirm={install} onClose={() => setConfirm(false)} />
+      )}
     </div>
   );
 }

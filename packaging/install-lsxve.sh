@@ -111,7 +111,10 @@ systemctl mask getty@tty1.service
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 systemctl set-default multi-user.target
 
-if systemctl is-enabled firewalld >/dev/null 2>&1 || [ -n "${LSXVE_OFFLINE:-}" ]; then
+if [ -n "${LSXVE_UPDATE:-}" ]; then
+    # update of a running host (lsxve-agent): reload the service definition instead of offline edits
+    if systemctl is-active firewalld >/dev/null 2>&1; then firewall-cmd --reload >/dev/null || true; fi
+elif systemctl is-enabled firewalld >/dev/null 2>&1 || [ -n "${LSXVE_OFFLINE:-}" ]; then
     firewall-offline-cmd --add-service=lsxve >/dev/null
     firewall-offline-cmd --remove-service=cockpit >/dev/null 2>&1 || true
 fi

@@ -22,6 +22,8 @@ REQUIRED: Dict[str, str] = {
     "xz": "lxc-download template (rootfs.tar.xz), .tar.xz import",
     "gzip": ".tar.gz import", "bzip2": ".tar.bz2 import", "zstd": ".tar.zst import",
     "wget": "lxc-download template",
+    "bash": "update install (install-lsxve.sh of the new release)",
+    "systemd-run": "restart of the management services after an update",
     "getopt": "lxc-download template",
     "mktemp": "lxc-download template",
     # virtualization

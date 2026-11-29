@@ -32,11 +32,19 @@ the current time (`build/bump.py`; pass `--no-bump` to rebuild the same release)
 to the product is committed with a bump as well (`python build/bump.py`, or `--minor` / `--major`).
 The web console shows both in the top bar and in *Manage > Update*.
 
-**Update manifest.** Every ISO build also writes `dist/latest.json` (`build/manifest.py`). Publish
-it on the LSX-VE web site as `update/latest.json` (`python build/manifest.py --web ../lsx-ve-web`).
-Hosts check `https://lsxve.foghost-liberec.eu/update/latest.json` once a day (`update_url` in
-`/etc/lsxve/lsxve.conf` overrides it, `"off"` disables it) and show *Update x.y.z* when it names a
-newer release. Re-running is incremental:
+**Updates for installed hosts.** Every ISO build also writes `dist/lsx-ve-update-<version>.tar.gz`
+(the payload without the guest tools ISO) and `dist/latest.json`, which names the package with its
+size and SHA-256 (`build/manifest.py`). Commit and push the version, then publish:
+
+```
+build/.venv/bin/python build/publish.py --web ../lsx-ve-web   # releases branch on GitHub + web site copy
+```
+
+`publish.py` replaces the `releases` branch of `origin` with one commit holding `latest.json`, the
+package and a README. Hosts check
+`https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json` every day at 17:00
+(`update_url` in `/etc/lsxve/lsxve.conf` overrides it, `"off"` disables updates), and *Manage >
+Update* downloads, verifies and installs it. Re-running the build is incremental:
 the extraction is cached by source size and mtime, and RPMs are cached by checksum.
 
 Files and settings you will most often change:

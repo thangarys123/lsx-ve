@@ -1,40 +1,57 @@
-"""Update check against the LSX-VE web site.
+"""LSX-VE updates from the GitHub repository.
 
-The check reads a small JSON manifest over HTTPS (certificate verified) and compares it with the
-running version and build. It only *reports* a newer release; it never downloads or installs
-anything. The address is UPDATE_URL (the LSX-VE web site); "update_url" in /etc/lsxve/lsxve.conf
-overrides it, and "update_url": "off" switches the check off. While it is off the check is switched off: status() says so and check() makes no network request,
-so the web UI shows the update card as switched off. When it is on, lsxve-api checks once a
-day (update_loop in api/app.py) and *Check for updates* checks at once.
+Every ISO build (build/build.py) also writes an update package (lsx-ve-update-<version>.tar.gz: the
+backend, the web console, systemd units and install-lsxve.sh) and the release manifest latest.json.
+build/publish.py pushes both to the ``releases`` branch of https://github.com/thangarys123/lsx-ve,
+so hosts read them from raw.githubusercontent.com:
 
-The manifest is written by build/manifest.py (every ISO build puts one into dist/) and published
-by the LSX-VE web site as update/latest.json:
+    {"product": "LSX-VE", "version": "1.0.8", "build": "20261129-1530", "released": "2026-11-29",
+     "url": "https://github.com/thangarys123/lsx-ve", "notes": "https://.../CHANGELOG.md",
+     "package": {"url": "https://raw.githubusercontent.com/.../lsx-ve-update-1.0.8.tar.gz",
+                 "sha256": "<64 hex>", "size": 4194304}}
 
-    {"product": "LSX-VE", "version": "1.0.4", "build": "20261205-0930",
-     "released": "2026-12-05", "url": "https://<site>/download", "notes": "https://<site>/changelog"}
+Checking: lsxve-api checks every day at 17:00 host time (update_loop in api/app.py; a host that was
+off at 17:00 checks once it is up again) and *Check for updates* checks at once. "update_url" in
+/etc/lsxve/lsxve.conf points somewhere else, "off" switches checking (and installing) off.
+
+Installing (*Download and install*, a task): lsxve-api downloads the package over HTTPS (certificate
+verified, https-only redirects, size limit) into /var/lib/lsxve/update and checks its SHA-256 against
+the manifest; lsxve-agent (host/updater.py) checks it again, unpacks it safely, keeps a copy of the
+running release, runs install-lsxve.sh and restarts the LSX-VE services. Virtual machines and
+containers keep running. Only the LSX-VE software is updated, not the Rocky Linux packages.
 """
 from __future__ import annotations
 
+import datetime as _dt
+import hashlib
 import json
+import os
 import re
 import ssl
 import time
+import urllib.error
 import urllib.request
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 from .. import PRODUCT, __build__, __version__
 from ..common import config
 
-# Default address of the manifest on the LSX-VE web site ("update_url" in lsxve.conf overrides it; "off" disables)
-UPDATE_URL = "https://lsxve.foghost-liberec.eu/update/latest.json"
+REPO = "https://github.com/thangarys123/lsx-ve"
+# Default manifest address: the releases branch of the GitHub repository ("update_url" overrides, "off" disables)
+UPDATE_URL = "https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json"
+UPDATE_DIR = config.STATE_DIR / "update"
 CACHE_FILE = config.STATE_DIR / "update-check.json"
+INSTALL_FILE = UPDATE_DIR / "install.json"          # written by lsxve-agent after an install
 TIMEOUT = 10
-MAX_BYTES = 64 * 1024
+MAX_BYTES = 64 * 1024                               # manifest
+MAX_PACKAGE = 256 * 1024 * 1024                     # update package
+CHECK_HOUR = 17                                     # daily automatic check, host time
 
 RE_VERSION = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,6}$")
 RE_BUILD = re.compile(r"^\d{8}-\d{4}$")
 RE_HTTPS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[A-Za-z0-9._~%/?=&+#-]*)?$")
-CHECK_EVERY = 24 * 3600
+RE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+RE_PACKAGE = re.compile(r"^lsx-ve-update-\d{1,4}\.\d{1,4}\.\d{1,6}\.tar\.gz$")
 
 
 class UpdateError(Exception):
@@ -61,8 +78,12 @@ def is_newer(version: str, build: str, than_version: str = __version__, than_bui
     return _key(version, build) > _key(than_version, than_build)
 
 
+def package_name(version: str) -> str:
+    return f"lsx-ve-update-{version}.tar.gz"
+
+
 def parse_manifest(data: object) -> dict:
-    """Validate the manifest; only plain values that the UI may show are kept."""
+    """Validate the manifest; only plain values that the UI may show or the updater needs are kept."""
     if not isinstance(data, dict) or data.get("product") != PRODUCT:
         raise UpdateError("the manifest is not an LSX-VE release manifest")
     ver, build = data.get("version"), data.get("build")
@@ -76,15 +97,37 @@ def parse_manifest(data: object) -> dict:
         out[k] = val if isinstance(val, str) and RE_HTTPS.match(val) else None
     rel = data.get("released")
     out["released"] = rel if isinstance(rel, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", rel) else None
+    pkg = data.get("package")
+    out["package"] = None
+    if isinstance(pkg, dict):
+        purl, sha, size = pkg.get("url"), pkg.get("sha256"), pkg.get("size")
+        if (isinstance(purl, str) and RE_HTTPS.match(purl) and purl.rsplit("/", 1)[-1] == package_name(ver)
+                and isinstance(sha, str) and RE_SHA256.match(sha)
+                and isinstance(size, int) and not isinstance(size, bool) and 0 < size <= MAX_PACKAGE):
+            out["package"] = {"url": purl, "sha256": sha, "size": size, "file": package_name(ver)}
     return out
 
 
-def _fetch(url: str) -> dict:
-    if not RE_HTTPS.match(url):
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """GitHub answers some downloads with a redirect: follow it, but never to plain http."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not RE_HTTPS.match(newurl):
+            raise UpdateError(f"refusing a redirect to a non-https address ({newurl[:80]})")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(u: str, accept: str, timeout: float = TIMEOUT):
+    if not RE_HTTPS.match(u):
         raise UpdateError("the update address must be an https:// URL")
-    req = urllib.request.Request(url, headers={"User-Agent": f"{PRODUCT}/{__version__}", "Accept": "application/json"})
-    ctx = ssl.create_default_context()   # certificate and host name are verified
-    with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as r:   # noqa: S310 (https only, checked above)
+    req = urllib.request.Request(u, headers={"User-Agent": f"{PRODUCT}/{__version__}", "Accept": accept,
+                                             "Cache-Control": "no-cache"})
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+                                         _HttpsOnly())   # certificate and host name are verified
+    return opener.open(req, timeout=timeout)
+
+
+def _fetch(u: str) -> dict:
+    with _open(u, "application/json") as r:
         body = r.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise UpdateError("the manifest is too large")
@@ -94,32 +137,69 @@ def _fetch(url: str) -> dict:
         raise UpdateError(f"the manifest is not valid JSON: {e}") from None
 
 
-def _read_cache() -> dict:
+def _read_json(path) -> dict:
     try:
-        return json.loads(CACHE_FILE.read_text())
+        d = json.loads(path.read_text())
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
+def _read_cache() -> dict:
+    return _read_json(CACHE_FILE)
+
+
+# -- schedule: every day at CHECK_HOUR:00 host time ------------------------------------------------
+def _last_slot(now: float) -> float:
+    """The most recent CHECK_HOUR:00 at or before now."""
+    t = _dt.datetime.fromtimestamp(now)
+    slot = t.replace(hour=CHECK_HOUR, minute=0, second=0, microsecond=0)
+    if slot > t:
+        slot -= _dt.timedelta(days=1)
+    return slot.timestamp()
+
+
+def next_check(now: Optional[float] = None) -> float:
+    now = time.time() if now is None else now
+    t = _dt.datetime.fromtimestamp(_last_slot(now)) + _dt.timedelta(days=1)
+    return t.timestamp()
+
+
+def due(now: Optional[float] = None) -> bool:
+    """True when the automatic check should run: no check since the last CHECK_HOUR:00."""
+    if not enabled():
+        return False
+    now = time.time() if now is None else now
+    last = _read_cache().get("checked")
+    if not isinstance(last, (int, float)) or last > now:
+        return True
+    return last < _last_slot(now)
+
+
+# -- status / check ----------------------------------------------------------------------------------
 def status() -> dict:
     """What the web UI shows: the running version and the result of the last check."""
     st = {"product": PRODUCT, "version": __version__, "build": __build__, "enabled": enabled(),
-          "checked": None, "latest": None, "available": False, "error": None, "source": url() or None}
+          "checked": None, "latest": None, "available": False, "installable": False, "error": None,
+          "source": url() or None, "repo": REPO, "schedule": f"daily at {CHECK_HOUR:02d}:00", "next_check": None,
+          "last_install": _read_json(INSTALL_FILE) or None}
     if not enabled():
-        st["message"] = 'The automatic update check is switched off on this host ("update_url": "off").'
+        st["message"] = 'Updates are switched off on this host ("update_url": "off").'
         return st
+    st["next_check"] = next_check()
     c = _read_cache()
     latest = c.get("latest") if isinstance(c.get("latest"), dict) else None
     st.update({"checked": c.get("checked"), "latest": latest, "error": c.get("error")})
     if latest:
         st["available"] = is_newer(latest["version"], latest["build"])
+        st["installable"] = st["available"] and bool(latest.get("package"))
     return st
 
 
 def check(now: Optional[float] = None) -> dict:
-    """Ask the web site for the latest release (only when enabled) and remember the answer."""
+    """Ask the update source for the latest release (only when enabled) and remember the answer."""
     if not enabled():
-        raise UpdateError('The automatic update check is switched off on this host ("update_url": "off").')
+        raise UpdateError('Updates are switched off on this host ("update_url": "off").')
     entry: dict = {"checked": now or time.time(), "latest": None, "error": None}
     try:
         entry["latest"] = parse_manifest(_fetch(url()))
@@ -132,9 +212,49 @@ def check(now: Optional[float] = None) -> dict:
     return status()
 
 
-def due(now: Optional[float] = None) -> bool:
-    """True when the daily automatic check should run now."""
-    if not enabled():
-        return False
-    last = _read_cache().get("checked")
-    return not isinstance(last, (int, float)) or (now or time.time()) - last >= CHECK_EVERY
+# -- download ----------------------------------------------------------------------------------------
+def download(pkg: dict, progress: Optional[Callable[[int, str], None]] = None) -> str:
+    """Download the update package into UPDATE_DIR and verify size and SHA-256. Returns the file name."""
+    name = pkg["file"]
+    if not RE_PACKAGE.match(name):
+        raise UpdateError("invalid update package name")
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    dest = UPDATE_DIR / name
+    part = UPDATE_DIR / (name + ".part")
+    h = hashlib.sha256()
+    got = 0
+    try:
+        with _open(pkg["url"], "application/octet-stream", timeout=60) as r, open(part, "wb") as f:
+            last = -1
+            while True:
+                chunk = r.read(1024 * 1024)
+                if not chunk:
+                    break
+                got += len(chunk)
+                if got > pkg["size"] or got > MAX_PACKAGE:
+                    raise UpdateError("the update package is larger than the manifest says")
+                h.update(chunk)
+                f.write(chunk)
+                pct = int(got * 100 / pkg["size"])
+                if progress and pct != last:
+                    last = pct
+                    progress(pct, f"Downloading {name}: {got // 1048576} / {pkg['size'] // 1048576 or 1} MiB")
+            f.flush()
+            os.fsync(f.fileno())
+        if got != pkg["size"]:
+            raise UpdateError(f"the update package is incomplete ({got} of {pkg['size']} bytes)")
+        if h.hexdigest() != pkg["sha256"]:
+            raise UpdateError("the update package does not match the SHA-256 checksum of the manifest")
+        os.chmod(part, 0o640)
+        os.replace(part, dest)
+    except urllib.error.HTTPError as e:
+        raise UpdateError(f"download failed: HTTP {e.code} from {pkg['url']}") from None
+    except (OSError, urllib.error.URLError) as e:
+        raise UpdateError(f"download failed: {e}") from None
+    finally:
+        if part.exists():
+            try:
+                part.unlink()
+            except OSError:
+                pass
+    return name

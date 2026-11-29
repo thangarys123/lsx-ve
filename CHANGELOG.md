@@ -10,6 +10,33 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+### Added
+- **Updates from GitHub (Manage > Update).** Every ISO build also writes an update package
+  (`dist/lsx-ve-update-<version>.tar.gz`: backend, web console, units, `install-lsxve.sh`) and a
+  `latest.json` that names it with size and SHA-256. `build/publish.py` pushes both to the `releases`
+  branch of the GitHub repository. Hosts check
+  `https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json` **every day at 17:00**
+  (a host that was off at 17:00 checks once it is up again), and *Check for updates* checks at once. An
+  available release is announced in the events. **Download and install** runs as a host task: lsxve-api
+  downloads the package (HTTPS, certificate verified, https-only redirects, size limit, SHA-256);
+  lsxve-agent copies it into a root-only work folder, checks it again, unpacks only regular files and
+  folders below `lsxve/`, checks the version, keeps a copy of the running release, runs the new
+  `install-lsxve.sh` (`LSXVE_UPDATE=1`: the firewall definition is reloaded instead of edited offline)
+  and restarts lsxve-agent, lsxve-api and lsxve-dcui. If the installer fails, the copy is put back. VMs and
+  containers keep running. The page shows progress, waits for the restarted host and reloads. Rocky
+  Linux packages are not part of the update. Verified by unit tests (schedule, package, unsafe archive
+  entries, checksums) and a download/verify/unpack run in dev mode, **not on an installed host**.
+
+### Fixed
+- **Install LSX-VE Guest Tools connects the ISO to the CD/DVD drive.** The media change kept nothing of
+  the existing drive: it always sent a SATA drive (imported VMs often have IDE), dropped the drive's
+  boot order and address, did not close the tray and did not force out a disc the guest had locked.
+  Now the drive's own XML is reused with the new `<source>` and `tray='closed'`, the change is applied
+  to the running VM (forced) and to the configuration, and LSX-VE checks that the running VM reports
+  the guest tools ISO. A running VM without a CD/DVD drive gets a hot-plugged SCSI drive on virtio-scsi
+  instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
+  connected. Changing the ISO in *Edit settings* uses the same code.
+
 ISO build **1.0.6** (build 20261129-0936), `verify_iso` 0 failures.
 
 ISO build **1.0.5** (build 20261129-0138), `verify_iso` 0 failures.

@@ -580,22 +580,75 @@ class Hypervisor:
 
     # -- guest tools ----------------------------------------------------
     def mount_media_path(self, uuid: str, path: Optional[str]) -> dict:
-        """Insert an ISO by absolute path (guest tools) into the first CD/DVD drive; adds a drive when the VM
-        is powered off and has none."""
+        """Connect an ISO by absolute path (guest tools) to the VM's first CD/DVD drive, or eject it (path None).
+
+        The media goes into the running guest (tray closed, a disc the guest locked is ejected by force) and
+        into the saved configuration. A VM without a CD/DVD drive gets one: SATA when powered off, a
+        hot-plugged SCSI drive (on a virtio-scsi controller) while running."""
         dom = self._dom(uuid)
+        tgt = self._set_cdrom_media(dom, path)
+        if tgt:
+            return {"message": f"Media {'connected to' if path else 'ejected from'} CD/DVD drive {tgt}",
+                    "target": tgt, "connected": bool(path)}
+        if not path:
+            return {"message": "The VM has no CD/DVD drive", "target": None, "connected": False}
+        return self._add_cdrom(dom, path)
+
+    def _set_cdrom_media(self, dom, path: Optional[str], target: Optional[str] = None) -> Optional[str]:
+        """Change the media of a CD/DVD drive (first one, or `target`) live and in the config.
+        Returns the drive's target, or None when the VM has no such drive."""
+        def pick(xml: str) -> Optional[ET.Element]:
+            cds = domxml.cdrom_elements(ET.fromstring(xml))
+            if target:
+                cds = [c for c in cds if c.find("target") is not None and c.find("target").get("dev") == target]
+            return cds[0] if cds else None
+
         running = dom.isActive()
-        cfg = domxml.parse_domain(self._xml(dom, inactive=True))
-        flags = libvirt.VIR_DOMAIN_AFFECT_CONFIG | (libvirt.VIR_DOMAIN_AFFECT_LIVE if running else 0)
-        if cfg["cdroms"]:
-            tgt = cfg["cdroms"][0]["target"]
-            dom.updateDeviceFlags(domxml.tostring(domxml.build_cdrom(path, tgt)), flags)
-            return {"message": f"Media mounted on {tgt}", "target": tgt}
+        persistent = dom.isPersistent()
+        cfg_el = pick(self._xml(dom, inactive=True)) if persistent else None
+        live_el = pick(self._xml(dom)) if running else None
+        el = cfg_el if cfg_el is not None else live_el
+        if el is None:
+            return None
+        tgt = el.find("target").get("dev")
+        force = getattr(libvirt, "VIR_DOMAIN_DEVICE_MODIFY_FORCE", 4)
+        try:
+            if live_el is not None:
+                dom.updateDeviceFlags(domxml.tostring(domxml.cdrom_with_media(live_el, path)),
+                                      libvirt.VIR_DOMAIN_AFFECT_LIVE | force)
+            if cfg_el is not None:
+                dom.updateDeviceFlags(domxml.tostring(domxml.cdrom_with_media(cfg_el, path)),
+                                      libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+        except libvirt.libvirtError as e:
+            raise HypervisorError(f"Could not change the media of CD/DVD drive {tgt}: {e.get_error_message()}")
         if running:
-            raise Conflict("The VM has no CD/DVD drive. Power it off; LSX-VE then adds a SATA CD/DVD drive.")
-        used = [x["target"] for x in cfg["disks"] + cfg["cdroms"]]
-        tgt = domxml.disk_target_names("sata", used, 1)[0]
-        dom.attachDeviceFlags(domxml.tostring(domxml.build_cdrom(path, tgt)), libvirt.VIR_DOMAIN_AFFECT_CONFIG)
-        return {"message": f"CD/DVD drive {tgt} added with the media", "target": tgt}
+            now = domxml.cdrom_source(pick(self._xml(dom)))
+            if (now or None) != (path or None):
+                raise HypervisorError(f"CD/DVD drive {tgt} did not take the media: the running VM reports "
+                                      f"{now or 'an empty drive'}")
+        return tgt
+
+    def _add_cdrom(self, dom, path: str) -> dict:
+        running = dom.isActive()
+        root = ET.fromstring(self._xml(dom) if running else self._xml(dom, inactive=True))
+        used = [t.get("dev") for t in root.findall("devices/disk/target")]
+        if not running:
+            tgt = domxml.disk_target_names("sata", used, 1)[0]
+            dom.attachDeviceFlags(domxml.tostring(domxml.build_cdrom(path, tgt)), libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+            return {"message": f"CD/DVD drive {tgt} added with the media", "target": tgt, "connected": True}
+        # SATA (AHCI) has no hot-plug; a SCSI CD/DVD drive on virtio-scsi does
+        flags = libvirt.VIR_DOMAIN_AFFECT_LIVE | (libvirt.VIR_DOMAIN_AFFECT_CONFIG if dom.isPersistent() else 0)
+        tgt = domxml.disk_target_names("scsi", used, 1)[0]
+        try:
+            if not any(c.get("type") == "scsi" for c in root.findall("devices/controller")):
+                dom.attachDeviceFlags(domxml.tostring(ET.Element("controller", {"type": "scsi", "model": "virtio-scsi"})),
+                                      flags)
+            dom.attachDeviceFlags(domxml.tostring(domxml.build_cdrom(path, tgt, bus="scsi")), flags)
+        except libvirt.libvirtError as e:
+            raise Conflict(f"The VM has no CD/DVD drive and one could not be hot-plugged ({e.get_error_message()}). "
+                           "Power the VM off and try again; LSX-VE then adds a SATA CD/DVD drive.")
+        return {"message": f"SCSI CD/DVD drive {tgt} hot-plugged with the media "
+                           "(the guest needs the virtio-scsi driver to see it)", "target": tgt, "connected": True}
 
     # -- host devices (passthrough) ---------------------------------------
     def list_host_devices(self) -> dict:
@@ -808,12 +861,9 @@ class Hypervisor:
                 raise Conflict("Power off the VM to add a PCI device")
             dom.attachDeviceFlags(domxml.tostring(domxml.build_hostdev(h)), live_flag)
         if "cdrom" in changes:
-            cfg = domxml.parse_domain(self._xml(dom, inactive=True))
-            if not cfg["cdroms"]:
-                raise HypervisorError("VM has no CD/DVD drive")
-            tgt = cfg["cdroms"][0]["target"]
             path = self.iso_path(changes["cdrom"]) if changes["cdrom"] else None
-            dom.updateDeviceFlags(domxml.tostring(domxml.build_cdrom(path, tgt)), live_flag)
+            if self._set_cdrom_media(dom, path) is None:
+                raise HypervisorError("VM has no CD/DVD drive")
         for t in changes.get("remove_disks", []):
             cfg = domxml.parse_domain(self._xml(dom, inactive=True))
             match = [d for d in cfg["disks"] if d["target"] == t]

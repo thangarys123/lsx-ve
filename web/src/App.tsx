@@ -297,8 +297,11 @@ function dragSize(e: React.PointerEvent, axis: "x" | "y", start: number, min: nu
 /* ---- update check: shows "Update x.y.z" next to the version when the host reports a newer release ---- */
 export interface UpdateStatus {
   version: string; build: string; enabled: boolean; checked: number | null; available: boolean;
-  latest: { version: string; build: string; released?: string | null; url?: string | null; notes?: string | null } | null;
-  error: string | null; message?: string; source?: string | null;
+  latest: { version: string; build: string; released?: string | null; url?: string | null; notes?: string | null;
+            package?: { url: string; sha256: string; size: number; file: string } | null } | null;
+  error: string | null; message?: string; source?: string | null; installable?: boolean; repo?: string;
+  schedule?: string; next_check?: number | null;
+  last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number } | null;
 }
 function useUpdateStatus(allowed: boolean): UpdateStatus | null {
   const [st, setSt] = useState<UpdateStatus | null>(null);

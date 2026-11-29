@@ -670,8 +670,14 @@ class ContainerDiskSize(unittest.TestCase):
         self.assertIn('label="Disk size"', ui)
 
 
+def lsxve_version() -> str:
+    import lsxve
+    return lsxve.__version__
+
+
 class VersionAndUpdate(unittest.TestCase):
-    """Version + build stamp (build/bump.py) and the prepared, switched-off update check."""
+    """Version + build stamp (build/bump.py), the update check (GitHub, daily at 17:00), the update
+    package (build/manifest.py) and its safe installation (host/updater.py)."""
 
     def test_bump(self):
         sys.path.insert(0, str(ROOT / "build"))
@@ -687,11 +693,11 @@ class VersionAndUpdate(unittest.TestCase):
 
     def test_update_disabled(self):
         from lsxve.host import update
-        self.assertEqual(update.UPDATE_URL, "https://lsxve.foghost-liberec.eu/update/latest.json")
+        self.assertEqual(update.UPDATE_URL, "https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json")
         saved = update.config.load
         try:
             update.config.load = lambda: {"update_url": ""}
-            self.assertEqual(update.url(), update.UPDATE_URL)     # default: the LSX-VE web site
+            self.assertEqual(update.url(), update.UPDATE_URL)     # default: the GitHub releases branch
             update.config.load = lambda: {"update_url": "off"}   # switched off: no network request at all
             st = update.status()
             self.assertFalse(st["enabled"])
@@ -721,12 +727,102 @@ class VersionAndUpdate(unittest.TestCase):
             st = update.check()
             self.assertTrue(st["available"])
             self.assertEqual(st["latest"]["version"], "99.0.0")
-            self.assertFalse(update.due())                      # checked just now: next one in a day
+            self.assertFalse(update.due())                      # checked just now: next one at 17:00
             update.config.load = lambda: {"update_url": "http://insecure.example/x.json"}
             self.assertFalse(update.enabled())                  # https only
         finally:
             update.config.load, update._fetch, update.CACHE_FILE = saved
             tmp.cleanup()
+
+    def test_daily_check_at_17(self):
+        import tempfile
+        from lsxve.host import update
+        at = lambda d, h, m=0: time.mktime((2026, 12, d, h, m, 0, 0, 0, -1))
+        saved = (update.config.load, update.CACHE_FILE)
+        tmp = tempfile.TemporaryDirectory()
+        try:
+            update.config.load = lambda: {}
+            update.CACHE_FILE = Path(tmp.name) / "update-check.json"
+            self.assertTrue(update.due(at(3, 9)))                       # never checked
+            update.CACHE_FILE.write_text(json.dumps({"checked": at(2, 17, 1)}))
+            self.assertFalse(update.due(at(3, 16, 59)))                 # yesterday 17:01 covers until today 17:00
+            self.assertTrue(update.due(at(3, 17, 0)))                   # 17:00: check
+            self.assertTrue(update.due(at(4, 8)))                       # host was off at 17:00: catch up
+            update.CACHE_FILE.write_text(json.dumps({"checked": at(3, 17, 0)}))
+            self.assertFalse(update.due(at(3, 23)))
+            self.assertEqual(update.next_check(at(3, 9)), at(3, 17))
+            self.assertEqual(update.next_check(at(3, 18)), at(4, 17))
+        finally:
+            update.config.load, update.CACHE_FILE = saved
+            tmp.cleanup()
+
+    def test_update_package_and_manifest(self):
+        import hashlib
+        import tarfile
+        import tempfile
+        import manifest
+        from lsxve.host import update, updater
+        with tempfile.TemporaryDirectory() as tmp:
+            pay = Path(tmp) / "payload"
+            (pay / "python" / "lsxve").mkdir(parents=True)
+            (pay / "python" / "lsxve" / "__init__.py").write_text('__version__ = "%s"\n' % lsxve_version())
+            (pay / "python" / "lsxve" / "__pycache__").mkdir()
+            (pay / "web").mkdir()
+            (pay / "web" / "index.html").write_text("<html></html>")
+            (pay / "packaging" / "bin").mkdir(parents=True)
+            (pay / "install-lsxve.sh").write_text("#!/bin/bash\n")
+            (pay / "VERSION").write_text("x\n")
+            (pay / "guest-tools").mkdir()
+            (pay / "guest-tools" / "lsx-ve-guest-tools.iso").write_bytes(b"iso")
+            out = Path(tmp) / "dist"
+            pkg = manifest.package(pay, out)
+            self.assertEqual(pkg.read_bytes(), manifest.package(pay, out).read_bytes())   # reproducible
+            with tarfile.open(pkg) as tf:
+                names = tf.getnames()
+                members = updater.safe_members(tf)
+            self.assertIn("lsxve/python/lsxve/__init__.py", names)
+            self.assertFalse(any("guest-tools" in n or "__pycache__" in n for n in names))
+            self.assertEqual(len(members), len(names))
+            m = update.parse_manifest(manifest.manifest(pkg))
+            self.assertEqual(m["package"]["sha256"], hashlib.sha256(pkg.read_bytes()).hexdigest())
+            self.assertEqual(m["package"]["file"], pkg.name)
+            self.assertTrue(m["package"]["url"].startswith("https://raw.githubusercontent.com/"))
+            bad = manifest.manifest(pkg)
+            bad["package"] = dict(bad["package"], url="https://x.example/other.tar.gz")
+            self.assertIsNone(update.parse_manifest(bad)["package"])     # file name must match the version
+
+    def test_safe_members_refuses_escapes(self):
+        import io
+        import tarfile
+        from lsxve.common.validate import ValidationError
+        from lsxve.host import updater
+
+        def archive(name, kind=tarfile.REGTYPE, link=""):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tf:
+                ti = tarfile.TarInfo(name)
+                ti.type, ti.linkname = kind, link
+                tf.addfile(ti, io.BytesIO(b""))
+            buf.seek(0)
+            return tarfile.open(fileobj=buf)
+        for name, kind, link in (("/etc/passwd", tarfile.REGTYPE, ""), ("lsxve/../../etc/x", tarfile.REGTYPE, ""),
+                                 ("other/file", tarfile.REGTYPE, ""), ("lsxve/l", tarfile.SYMTYPE, "/etc/shadow"),
+                                 ("lsxve/h", tarfile.LNKTYPE, "lsxve/x"), ("lsxve/dev", tarfile.CHRTYPE, "")):
+            with self.assertRaises(ValidationError, msg=name):
+                updater.safe_members(archive(name, kind, link))
+        self.assertEqual(len(updater.safe_members(archive("lsxve/ok.py"))), 1)
+
+    def test_update_install_route_and_agent_op(self):
+        src = (ROOT / "src/lsxve/api/routes_host.py").read_text()
+        self.assertIn('"/api/v1/host/update/install", update_install, "host.config"', src)
+        agent = (ROOT / "src/lsxve/agent/server.py").read_text()
+        self.assertIn('"host.update_apply": updater.apply', agent)
+        from lsxve.common import proc
+        with self.assertRaises(ValueError):
+            proc._env({"PATH": "/tmp"})                                   # only LSXVE_* flags
+        self.assertEqual(proc._env({"LSXVE_UPDATE": "1"})["LSXVE_UPDATE"], "1")
+        sh = (ROOT / "packaging/install-lsxve.sh").read_text()
+        self.assertIn('if [ -n "${LSXVE_UPDATE:-}" ]; then', sh)
 
     def test_manifest_and_compare(self):
         from lsxve.host import update
@@ -742,6 +838,39 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertTrue(update.is_newer("1.0.10", "20260101-0000", "1.0.9", "20261231-2359"))
         self.assertTrue(update.is_newer("1.0.9", "20261231-2359", "1.0.9", "20261201-0000"))
         self.assertFalse(update.is_newer("1.0.9", "20261201-0000", "1.0.9", "20261201-0000"))
+
+
+
+class CdromMedia(unittest.TestCase):
+    """Install LSX-VE Guest Tools connects the ISO to the VM's CD/DVD drive without replacing the drive."""
+
+    def test_media_change_keeps_drive(self):
+        import xml.etree.ElementTree as ET
+        disk = ET.fromstring(
+            "<disk type='file' device='cdrom'><driver name='qemu' type='raw'/>"
+            "<source file='/lsxve/iso/old.iso'/><backingStore/><target dev='hdc' bus='ide' tray='open'/>"
+            "<readonly/><boot order='1'/><alias name='ide0-1-0'/>"
+            "<address type='drive' controller='0' bus='1' target='0' unit='0'/></disk>")
+        new = domxml.cdrom_with_media(disk, "/usr/share/lsxve/guest-tools/lsx-ve-guest-tools.iso")
+        self.assertEqual(domxml.cdrom_source(new), "/usr/share/lsxve/guest-tools/lsx-ve-guest-tools.iso")
+        tgt = new.find("target")
+        self.assertEqual((tgt.get("dev"), tgt.get("bus"), tgt.get("tray")), ("hdc", "ide", "closed"))
+        self.assertEqual(new.find("boot").get("order"), "1")
+        self.assertIsNotNone(new.find("address"))
+        self.assertIsNone(new.find("backingStore"))
+        self.assertEqual(len(new.findall("source")), 1)
+        self.assertEqual(domxml.cdrom_source(disk), "/lsxve/iso/old.iso")          # original untouched
+        ej = domxml.cdrom_with_media(new, None)
+        self.assertIsNone(domxml.cdrom_source(ej))
+        self.assertIsNone(ej.find("target").get("tray"))
+        self.assertEqual(domxml.build_cdrom("/x.iso", "sdb", bus="scsi").find("target").get("bus"), "scsi")
+
+    def test_driver_uses_media_change(self):
+        src = (ROOT / "src/lsxve/hv/driver.py").read_text()
+        body = src.split("def mount_media_path(", 1)[1].split("\n    # -- host devices", 1)[0]
+        self.assertIn("VIR_DOMAIN_DEVICE_MODIFY_FORCE", body)         # a disc the guest locked is still swapped
+        self.assertIn('bus="scsi"', body)                             # hot-plug while running
+        self.assertIn("did not take the media", body)                 # verified in the running VM
 
 
 class ContainerStaticIp(unittest.TestCase):

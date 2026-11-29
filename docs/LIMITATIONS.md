@@ -126,8 +126,9 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 
 * x86-64 only.
 * `vim` is not installed (use `nano` or `mc`); `dnf install vim-enhanced` adds it back.
-* Updates: `dnf update` works for the OS. LSX-VE itself is updated by re-running
-  `install-lsxve.sh` from a newer payload. There is no in-UI update manager.
+* Updates: `dnf update` works for the OS. LSX-VE itself is updated in *Manage > Update* from the
+  GitHub releases branch (checked daily at 17:00); that replaces the LSX-VE software only, not Rocky
+  Linux packages, and a release that needs new RPMs has to be installed from its ISO.
 * Remote syslog forwards everything (no per-facility filter); no TLS syslog. SNMP is v2c read-only with a
   community and source networks; there is no SNMPv3 and no trap configuration. Alarms are shown in the UI,
   the event log and syslog; there are no e-mail or script alarm actions.

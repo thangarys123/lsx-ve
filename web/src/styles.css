@@ -378,3 +378,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-avail-row { display: flex; align-items: center; gap: 16px; padding: 12px 18px; flex-wrap: wrap; }
 .wu-avail-row > span:first-child { flex: 1; min-width: 0; }
 .wu-links { display: flex; gap: 14px; }
+.wu-bar.determinate i { animation: none; left: 0; transition: width .4s ease; }
+.wu-full { flex-basis: 100%; }
+.wu-fail { border-color: var(--err); margin-bottom: 18px; }
+.wu-fail > svg { color: var(--err); }

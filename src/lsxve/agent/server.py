@@ -23,7 +23,7 @@ from .. import __version__
 from ..common import config, log, proc
 from ..common.validate import ValidationError
 from ..ct import lxc
-from ..host import hostcfg, mgmtbridge, ops, vmio, vswitch
+from ..host import hostcfg, mgmtbridge, ops, updater, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
 
@@ -74,6 +74,7 @@ OPS = {
     "host.set_lockdown": hostcfg.set_lockdown,
     "host.support_info": hostcfg.support_info,
     "host.support_bundle": hostcfg.support_bundle,
+    "host.update_apply": updater.apply,
     "ct.status": lxc.status,
     "ct.list": lxc.list_containers,
     "ct.get": lxc.get,

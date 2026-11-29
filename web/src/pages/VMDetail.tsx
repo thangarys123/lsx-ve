@@ -106,7 +106,7 @@ function VmHeader({ vm, onChanged, onDialog, onEdit }: { vm: any; onChanged: () 
         { label: toolsMounted ? "Unmount LSX-VE Guest Tools" : "Install LSX-VE Guest Tools…", icon: "iso", disabled: !m || vm.template,
           onClick: () => toolsMounted
             ? run(() => api.del(`/api/v1/vms/${uuid}/guest-tools`), "Guest Tools unmounted").then(onChanged)
-            : run(() => api.post(`/api/v1/vms/${uuid}/guest-tools`), "Guest Tools ISO mounted — run the installer from the CD drive in the guest").then(onChanged) },
+            : run(() => api.post(`/api/v1/vms/${uuid}/guest-tools`), "LSX-VE Guest Tools connected to the VM's CD/DVD drive — open the disc in the guest and run the installer").then(onChanged) },
         { label: "Export to OVA…", icon: "upload", disabled: !m || s !== "shutoff", onClick: () => onDialog("export") },
         { label: vm.autostart ? "Disable autostart" : "Enable autostart", icon: "power", disabled: !m || vm.template,
           onClick: () => run(() => api.put(`/api/v1/vms/${uuid}/autostart`, { enabled: !vm.autostart }), "Autostart updated").then(onChanged) },
@@ -224,7 +224,7 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           {hw.nics.map((n: any, i: number) => <HwRow key={n.mac} label={`Network adapter ${i + 1}`}>
             <Link to="/networking">{n.source}</Link> ({n.link === "up" ? "connected" : "disconnected"}) | <span className="mono">{n.mac}</span> · {n.model}
           </HwRow>)}
-          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools" : c.iso ?? <span className="muted">empty</span>}</HwRow>)}
+          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}</HwRow>)}
           {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={`${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}><span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span> (passthrough)</HwRow>)}
           {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
           {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}

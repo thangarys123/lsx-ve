@@ -42,6 +42,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.1.20** (build 20261129-2025): the virtual cable of a network adapter can be unplugged and plugged in again while the VM runs (Edit settings, Connected): the change now starts from the adapter QEMU has (address, alias, vnet, bridge) and is applied to the running VM and to its configuration separately, instead of a rebuilt adapter that libvirt refused; published on the `releases` branch (no ISO).
+
 Update **1.1.19** (build 20261129-2020): names of VMs, snapshots and containers say while you type what is not allowed (spaces, diacritics, other characters) and offer a corrected name to take over with one click, e.g. Muj-server-1 for Můj server 1; notes say that any text including spaces and diacritics is fine; rebooting or shutting down the host asks only Yes or Cancel (no reason, no typing the host name); published on the `releases` branch (no ISO).
 
 Update **1.1.18** (build 20261129-1954): updates also install packages every host should have (build/packages.json host_packages: htop, nload, nano, mc, net-tools, cifs-utils) with dnf from the host's Rocky Linux and EPEL repositories, so hosts installed from an older ISO get them; Manage > Update lists them as new packages next to the package updates; cifs-utils is on the next ISO as well; published on the `releases` branch (no ISO).

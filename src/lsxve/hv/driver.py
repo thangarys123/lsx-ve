@@ -993,18 +993,36 @@ class Hypervisor:
             n = match[0]
             dom.detachDeviceFlags(domxml.tostring(domxml.build_nic(n["type"], n["source"], n["model"], mac)), live_flag)
         for n in changes.get("update_nics", []):
-            cfg = domxml.parse_domain(self._xml(dom, inactive=True))
-            match = [x for x in cfg["nics"] if x["mac"] == n["mac"]]
-            if not match:
+            cfg_root = ET.fromstring(self._xml(dom, inactive=True))
+            cfg_el = (domxml.interface_elements(cfg_root, n["mac"]) or [None])[0]
+            if cfg_el is None:
                 raise NotFound(f"Network adapter {n['mac']} not found")
-            cur = match[0]
-            if n["type"] != cur["type"] or n.get("model", cur["model"]) != cur["model"]:
+            cur = next(x for x in domxml.parse_domain(domxml.tostring(cfg_root))["nics"]
+                       if (x["mac"] or "").lower() == n["mac"].lower())
+            model = n.get("model", cur["model"])
+            if model != cur["model"]:
                 if running:
-                    raise Conflict("Changing adapter type or model requires the VM to be powered off")
-            el = domxml.build_nic(n["type"], n["source"], n.get("model", cur["model"]), n["mac"])
-            if "connected" in n:
-                ET.SubElement(el, "link", {"state": "up" if n["connected"] else "down"})
-            dom.updateDeviceFlags(domxml.tostring(el), live_flag)
+                    raise Conflict("Changing the adapter model requires the VM to be powered off")
+                m_el = cfg_el.find("model")
+                if m_el is None:
+                    m_el = ET.SubElement(cfg_el, "model")
+                m_el.set("type", model)
+            if running and n["type"] != cur["type"]:
+                raise Conflict("Changing the adapter type (network / bridge) requires the VM to be powered off")
+            connected = n.get("connected")
+            try:
+                # running VM: change the device QEMU has (its own XML keeps address, alias, vnetN, bridge)
+                if running:
+                    live_el = (domxml.interface_elements(ET.fromstring(self._xml(dom)), n["mac"]) or [None])[0]
+                    if live_el is not None:
+                        dom.updateDeviceFlags(domxml.tostring(domxml.nic_with_changes(live_el, n["type"], n["source"], connected)),
+                                              libvirt.VIR_DOMAIN_AFFECT_LIVE)
+                dom.updateDeviceFlags(domxml.tostring(domxml.nic_with_changes(cfg_el, n["type"], n["source"], connected)),
+                                      libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+            except libvirt.libvirtError as e:
+                raise HypervisorError(f"Network adapter {n['mac']}: {e.get_error_message()}")
+            if connected is not None:
+                notes.append(f"Network adapter {n['mac']} {'connected' if connected else 'disconnected'}")
         for n in changes.get("add_nics", []):
             dom.attachDeviceFlags(domxml.tostring(domxml.build_nic(n["type"], n["source"], n["model"], n.get("mac"))),
                                   live_flag)

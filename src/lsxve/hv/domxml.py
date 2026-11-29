@@ -97,6 +97,38 @@ def cdrom_source(disk: Optional[ET.Element]) -> Optional[str]:
     return (src.get("file") or src.get("dev") or None) if src is not None else None
 
 
+def interface_elements(root: ET.Element, mac: str) -> List[ET.Element]:
+    return [i for i in root.findall("devices/interface")
+            if (i.find("mac") is not None and (i.find("mac").get("address") or "").lower() == mac.lower())]
+
+
+def nic_with_changes(iface: ET.Element, kind: Optional[str] = None, source: Optional[str] = None,
+                     connected: Optional[bool] = None) -> ET.Element:
+    """A copy of an existing <interface> with a new link state and/or source. Everything libvirt
+    compares on a running VM (model, PCI address, alias, target vnetN, resolved bridge) stays as it is,
+    so a live update only changes what was asked for - e.g. unplugging the virtual cable."""
+    i = ET.fromstring(tostring(iface))
+    if kind and source and (kind != i.get("type") or _nic_source(i) != source):
+        i.set("type", kind)
+        for el in i.findall("source"):
+            i.remove(el)
+        src = ET.Element("source", {"network": source} if kind == "network" else {"bridge": source})
+        mac = i.find("mac")
+        i.insert(list(i).index(mac) + 1 if mac is not None else 0, src)
+    if connected is not None:
+        for el in i.findall("link"):
+            i.remove(el)
+        ET.SubElement(i, "link", {"state": "up" if connected else "down"})
+    return i
+
+
+def _nic_source(i: ET.Element) -> Optional[str]:
+    s = i.find("source")
+    if s is None:
+        return None
+    return s.get("network") or s.get("bridge")
+
+
 def cdrom_with_media(disk: ET.Element, path: Optional[str]) -> ET.Element:
     """A copy of an existing CD/DVD <disk> with new media (None ejects it). Bus, target, boot order and
     PCI/drive address stay as they are, so libvirt changes the media in place instead of rejecting a

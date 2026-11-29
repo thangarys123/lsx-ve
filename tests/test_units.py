@@ -303,6 +303,32 @@ class DomainXml(unittest.TestCase):
                 v.name(bad)
         self.assertEqual(v.name("Muj-server-1"), "Muj-server-1")
 
+    def test_unplug_cable_on_running_vm(self):
+        """Disconnecting the virtual cable keeps everything libvirt compares on a running VM."""
+        import xml.etree.ElementTree as ET
+        live = ET.fromstring(
+            "<domain><devices><interface type='network'><mac address='52:54:00:aa:bb:cc'/>"
+            "<source network='default' portid='1234' bridge='br0'/><target dev='vnet3'/><model type='virtio'/>"
+            "<alias name='net0'/><address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/>"
+            "</interface></devices></domain>")
+        el = domxml.interface_elements(live, "52:54:00:AA:BB:CC")[0]          # MAC match ignores case
+        down = domxml.nic_with_changes(el, "network", "default", False)
+        x = domxml.tostring(down)
+        for keep in ("target dev=\"vnet3\"", "alias name=\"net0\"", "slot=\"0x00\"", "bridge=\"br0\"", "type=\"virtio\""):
+            self.assertIn(keep, x)
+        self.assertEqual(down.find("link").get("state"), "down")
+        up = domxml.nic_with_changes(down, "network", "default", True)
+        self.assertEqual([l.get("state") for l in up.findall("link")], ["up"])   # replaced, not doubled
+        moved = domxml.nic_with_changes(el, "network", "lan2", None)
+        self.assertEqual(moved.find("source").get("network"), "lan2")
+        self.assertIsNone(moved.find("link"))
+        self.assertIsNotNone(el.find("source").get("portid"))                   # original untouched
+        src = (ROOT / "src/lsxve/hv/driver.py").read_text()
+        body = src.split('for n in changes.get("update_nics", []):', 1)[1].split('for n in changes.get("add_nics"', 1)[0]
+        self.assertIn("VIR_DOMAIN_AFFECT_LIVE", body)                           # live and config separately
+        self.assertIn("VIR_DOMAIN_AFFECT_CONFIG", body)
+        self.assertNotIn("build_nic(", body)                                    # never a rebuilt device
+
     def test_guest_agent_channel_state(self):
         from lsxve.api.routes_vm import validate_spec
         spec = validate_spec({"name": "lin01", "vcpus": 1, "memory_mib": 1024})

@@ -90,6 +90,7 @@ function UpdateTab() {
   const [restarting, setRestarting] = useState<string | null>(null);
   const [askReboot, setAskReboot] = useState(false);
   const [rebooting, setRebooting] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   // what the running install covers (the status changes while it runs)
   const [plan, setPlan] = useState<{ lsx: boolean; rpm: number; kernel: string | null } | null>(null);
 
@@ -319,10 +320,59 @@ function UpdateTab() {
       <div className="wu-card wu-row">
         <Icon name="shield" size={20} />
         <div className="wu-text"><b>You decide when to install</b>
-          <div className="wu-sub">The daily check only reports a new release. Installing updates the LSX-VE software (backend, web console, services) and restarts the management services; Rocky Linux packages are not changed.</div></div>
+          <div className="wu-sub">The daily check only reports new updates. Installing them updates the LSX-VE software (backend, web console, services) and the Rocky Linux packages of LSX-VE, and restarts the management services; a new kernel waits for a restart you start.</div></div>
       </div>
+      <button type="button" className="wu-card wu-row wu-link" onClick={() => setShowHistory(true)}>
+        <Icon name="log" size={20} />
+        <div className="wu-text"><b>View update history</b>
+          <div className="wu-sub">LSX-VE releases and Rocky Linux updates installed on this host</div></div>
+        <Icon name="right" size={16} />
+      </button>
       </div>
+      {showHistory && <UpdateHistory onClose={() => setShowHistory(false)} />}
     </div>
+  );
+}
+
+interface HistoryEntry { id: string; kind: "lsxve" | "rpm" | "task"; title: string; time: number; ok: boolean;
+  detail?: string; kernel?: string | null; error?: string | null }
+
+function UpdateHistory({ onClose }: { onClose: () => void }) {
+  const { data, error } = useAsync(() => api.get<HistoryEntry[]>("/api/v1/host/update/history"));
+  const groups: [string, string, (e: HistoryEntry) => boolean][] = [
+    ["LSX-VE updates", "refresh", (e) => e.kind === "lsxve"],
+    ["Rocky Linux updates", "storage", (e) => e.kind === "rpm"],
+    ["Earlier updates", "log", (e) => e.kind === "task"],
+  ];
+  return (
+    <Modal title="Update history" icon="log" size="mid" onClose={onClose} footer={<Btn onClick={onClose}>Close</Btn>}>
+      {error ? <ErrorBox error={error} /> : !data ? <Loading /> : data.length === 0 ? (
+        <div className="empty-state small">No updates have been installed on this host yet.</div>
+      ) : (
+        <div className="wu-hist">
+          {groups.map(([label, icon, match]) => {
+            const rows = data.filter(match);
+            if (!rows.length) return null;
+            return (
+              <section key={label}>
+                <h4><Icon name={icon} size={16} /> {label} <span className="muted">({rows.length})</span></h4>
+                <ul>
+                  {rows.map((e) => (
+                    <li key={`${e.id}-${e.kind}`}>
+                      <div><b>{e.title}</b>{e.kernel ? <span className="muted"> · Linux kernel <span className="mono">{e.kernel}</span></span> : null}</div>
+                      <div className={cls("small", e.ok ? "muted" : "wu-hist-fail")}>
+                        {e.ok ? `Successfully installed on ${ts(e.time)}` : `Failed to install on ${ts(e.time)}${e.error ? ` — ${e.error}` : ""}`}
+                      </div>
+                      {e.detail && <div className="small muted wu-hist-detail">{e.detail}</div>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
   );
 }
 

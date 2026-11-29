@@ -99,6 +99,23 @@ def register(ctx: Ctx) -> None:
         # 35-94 installing (verify, Rocky Linux packages with dnf, LSX-VE), 94-100 restarting the
         # management services; see updatePhase in HostManage.tsx
         def run(tc):
+            """Install, and record every part in the update history - also when it fails."""
+            done: list = []
+            try:
+                return run_steps(tc, done)
+            except Exception as e:
+                planned = ([{"kind": "rpm", "title": f"Rocky Linux updates: {n_rpm} package{'s' if n_rpm != 1 else ''}"}]
+                           if n_rpm and not any(d["kind"] == "rpm" for d in done) else []) +                           ([{"kind": "lsxve", "title": f"LSX-VE {ver}"}]
+                           if lsx and not any(d["kind"] == "lsxve" for d in done) else [])
+                for d in planned:
+                    d.update(ok=False, error=str(getattr(e, "message", e))[:300])
+                done += planned
+                raise
+            finally:
+                now = time.time()
+                update.add_history([{"id": tc.id, "time": now, "ok": True, **d} for d in done])
+
+        def run_steps(tc, done: list):
             res: dict = {"version": __version__, "build": __build__, "services_restart": lsx}
             reasons: list = []
             if lsx:
@@ -114,12 +131,18 @@ def register(ctx: Ctx) -> None:
                 ks = r.get("kernel_state") or {}
                 if ks.get("restart_needed") and ks.get("newest"):
                     reasons.append(f"Linux kernel {ks['newest']}")
+                names = [f"{x['name']} {x['evr']}" for x in (st.get("rpm_updates") or {}).get("pending") or []]
+                done.append({"kind": "rpm", "title": f"Rocky Linux updates: {res['rpms_upgraded']} package"
+                             f"{'s' if res['rpms_upgraded'] != 1 else ''}", "kernel": ks.get("newest") if reasons else None,
+                             "detail": ", ".join(names[:40]) + (f", +{len(names) - 40} more" if len(names) > 40 else "")})
                 ctx.bus.event("info", "host", f"Rocky Linux updates installed: {res['rpms_upgraded']} package(s)"
                               + (f", new kernel {ks['newest']}" if reasons else ""), "host", target, user)
             if lsx:
                 tc.progress(75, f"Installing LSX-VE {ver}")
                 res.update(ctx.agent.call("host.update_install", timeout=1200, version=ver))
                 res["services_restart"] = True
+                done.append({"kind": "lsxve", "title": f"LSX-VE {ver}",
+                             "detail": f"build {latest['build']}, updated from {__version__} (build {__build__})"})
                 reasons += list(res.get("reboot_reasons") or [])
                 if latest.get("reboot"):              # the release itself asks for a restart (build.py --reboot)
                     reasons.append("the release asks for a restart")
@@ -157,6 +180,22 @@ def register(ctx: Ctx) -> None:
         ctx.audit(req, "host.update.install", ver, "submitted", rpms=n_rpm)
         t = ctx.tasks.submit("host.update", f"Install {what}", run, user, "host:update", target, "host")
         return json_response(t, 202)
+
+    @handler
+    async def update_history(req: Request) -> Response:
+        """Installed updates, newest first: the history file, plus older update tasks recorded before it."""
+        def collect():
+            rows = update.history()
+            seen = {e.get("id") for e in rows}
+            for t in ctx.db.all("SELECT * FROM tasks WHERE kind='host.update' ORDER BY created DESC LIMIT 200"):
+                if t["id"] in seen or t["state"] in ("queued", "running"):
+                    continue
+                rows.append({"id": t["id"], "kind": "task", "title": (t["description"] or "").replace("Install ", "", 1),
+                             "time": t.get("finished") or t["created"], "ok": t["state"] == "success",
+                             "error": None if t["state"] == "success" else (t.get("message") or "")[:300]})
+            rows.sort(key=lambda e: e.get("time") or 0, reverse=True)
+            return rows[:update.HISTORY_MAX]
+        return json_response(await ctx.run(collect))
 
     @handler
     async def summary(req: Request) -> Response:
@@ -222,6 +261,7 @@ def register(ctx: Ctx) -> None:
     r.add("GET", "/api/v1/host/update", update_status, "host.view")
     r.add("POST", "/api/v1/host/update/check", update_check, "host.config")
     r.add("POST", "/api/v1/host/update/install", update_install, "host.config")
+    r.add("GET", "/api/v1/host/update/history", update_history, "host.view")
     r.add("GET", "/api/v1/host/hardware", hw, "host.view")
     r.add("GET", "/api/v1/host/metrics", metrics, "host.view")
     r.add("GET", "/api/v1/host/config", host_config, "host.view")

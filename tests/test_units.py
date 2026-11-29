@@ -1000,6 +1000,31 @@ class VersionAndUpdate(unittest.TestCase):
         from lsxve.common import proc
         self.assertIn("/usr/bin/dnf", proc.ALLOWED)
 
+    def test_update_history(self):
+        import tempfile
+        from lsxve.host import update
+        saved = (update.HISTORY_FILE, update.UPDATE_DIR)
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                update.UPDATE_DIR = Path(tmp)
+                update.HISTORY_FILE = Path(tmp) / "history.json"
+                self.assertEqual(update.history(), [])
+                update.add_history([{"id": "t1", "kind": "lsxve", "title": "LSX-VE 1.1.12", "time": 100, "ok": True}])
+                update.add_history([{"id": "t2", "kind": "rpm", "title": "Rocky Linux updates: 26 packages", "time": 200,
+                                     "ok": True, "kernel": "5.14.0-741.28.1.el9_9.x86_64"},
+                                    {"id": "t2", "kind": "lsxve", "title": "LSX-VE 1.1.13", "time": 200, "ok": False,
+                                     "error": "dnf failed"}])
+                h = update.history()
+                self.assertEqual([(e["id"], e["kind"]) for e in h], [("t2", "rpm"), ("t2", "lsxve"), ("t1", "lsxve")])
+                self.assertFalse(h[1]["ok"])
+                update.add_history([{"id": "t1", "kind": "lsxve", "title": "LSX-VE 1.1.12", "time": 100, "ok": True}])
+                self.assertEqual(len(update.history()), 3)                    # same task + kind: replaced, not doubled
+            finally:
+                update.HISTORY_FILE, update.UPDATE_DIR = saved
+        src = (ROOT / "src/lsxve/api/routes_host.py").read_text()
+        self.assertIn('"/api/v1/host/update/history", update_history, "host.view"', src)
+        self.assertIn("update.add_history(", src)
+
     def test_manifest_and_compare(self):
         from lsxve.host import update
         m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",

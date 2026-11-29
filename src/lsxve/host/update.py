@@ -43,6 +43,8 @@ UPDATE_URL = "https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/lat
 UPDATE_DIR = config.STATE_DIR / "update"
 CACHE_FILE = config.STATE_DIR / "update-check.json"
 INSTALL_FILE = UPDATE_DIR / "install.json"          # written by lsxve-agent after an install
+HISTORY_FILE = UPDATE_DIR / "history.json"          # every install, kept (tasks are pruned after 90 days)
+HISTORY_MAX = 500
 TIMEOUT = 10
 MAX_BYTES = 64 * 1024                               # manifest
 MAX_PACKAGE = 256 * 1024 * 1024                     # update package
@@ -206,6 +208,26 @@ def due(now: Optional[float] = None) -> bool:
     if not isinstance(last, (int, float)) or last > now:
         return True
     return last < _last_slot(now)
+
+
+# -- update history (Manage > Update > View update history) -----------------------------------------
+def history() -> list:
+    h = _read_json(HISTORY_FILE).get("entries")
+    return [e for e in h if isinstance(e, dict)] if isinstance(h, list) else []
+
+
+def add_history(entries: list) -> None:
+    """Record installed (or failed) updates, newest first; one entry per task and kind."""
+    keep = {(e.get("id"), e.get("kind")) for e in entries}
+    rows = entries + [e for e in history() if (e.get("id"), e.get("kind")) not in keep]
+    rows.sort(key=lambda e: e.get("time") or 0, reverse=True)
+    try:
+        UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"entries": rows[:HISTORY_MAX]}))
+        os.replace(tmp, HISTORY_FILE)
+    except OSError:
+        pass
 
 
 # -- status / check ----------------------------------------------------------------------------------

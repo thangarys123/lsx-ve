@@ -42,6 +42,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.1.13** (build 20261129-1535): Manage > Update has a View update history row: installed LSX-VE releases and Rocky Linux updates (with kernel and packages), failed installs with their reason, kept in /var/lib/lsxve/update/history.json (older installs from the task log); the card text now says that Rocky Linux packages are updated too; published on the `releases` branch (no ISO).
+
 Update **1.1.12** (build 20261129-1531): a VM created with an installation ISO ejects it and puts the hard disk first in the boot order once the guest OS is installed (the guest restarts or shuts down by itself after running for 2+ minutes, or its guest agent connects); option in the Create VM wizard, on by default; published on the `releases` branch (no ISO).
 
 Update **1.1.11** (build 20261129-1514): the container console fills its window and follows every size change (window, full screen, fonts), and sends its size to the container's tty when it connects, so long lines no longer overwrite each other; published on the `releases` branch (no ISO).

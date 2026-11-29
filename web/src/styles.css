@@ -382,6 +382,17 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-row > svg { color: var(--text-2); flex: none; }
 .wu-row .wu-text { flex: 1; min-width: 0; }
 .wu-row .wu-text b { font-weight: 500; color: var(--text); }
+.wu-link { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.wu-link:hover { background: var(--panel-2); border-color: var(--border-2); }
+.wu-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wu-hist section + section { margin-top: 16px; }
+.wu-hist h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13px; color: var(--text); }
+.wu-hist ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; }
+.wu-hist li { padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.wu-hist li + li { border-top: 1px solid var(--border); }
+.wu-hist li b { font-weight: 500; color: var(--text); }
+.wu-hist-fail { color: #ff9b94; }
+.wu-hist-detail { max-height: 4.5em; overflow: auto; }
 .wu-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .wu-info .wu-card { margin-bottom: 0; }
 .wu-avail { margin-bottom: clamp(14px, 2cqi, 26px); }

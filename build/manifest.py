@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import tarfile
 from pathlib import Path
 from typing import Optional
@@ -81,6 +82,29 @@ def manifest(pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dic
     if iso:                    # the newest installer ISO (web site Download ISO); may be older than the update
         m["iso"] = iso
     return m
+
+
+RE_RELEASE = re.compile(r"^(?:Update|ISO build) \*\*(\d+\.\d+\.\d+)\*\* \(build (\d{8}-\d{4})\)[:,]?\s*(.*)$")
+RE_PUBLISHED = re.compile(r"[;,]?\s*(?:update package [^;]*?)?published on the `?releases`? branch[^.;]*\.?\s*$", re.I)
+
+
+def changes(path: Path = ROOT / "CHANGELOG.md", limit: int = 60) -> list:
+    """Release notes for the Update page and the update history: one entry per release line of
+    CHANGELOG.md ("Update **1.1.15** (build ...): what changed"), newest first, plain text."""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = RE_RELEASE.match(line.strip())
+        if not m:
+            continue
+        text = RE_PUBLISHED.sub("", m.group(3)).replace("**", "").replace("`", "").strip(" ;,.")
+        if line.startswith("ISO build"):                 # the build line only records the ISO check
+            text = "New installer ISO (LSX-VE-%s-x86_64.iso)" % m.group(1)
+        if text:
+            text = text[0].upper() + text[1:] + "."
+        out.append({"version": m.group(1), "build": m.group(2), "text": text[:1500]})
+        if len(out) >= limit:
+            break
+    return out
 
 
 def iso_entry(file: str, version: str) -> dict:

@@ -1025,6 +1025,30 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertIn('"/api/v1/host/update/history", update_history, "host.view"', src)
         self.assertIn("update.add_history(", src)
 
+    def test_release_notes(self):
+        """CHANGELOG.md release lines -> latest.json "changes" -> Update page and update history."""
+        import tempfile
+        import manifest
+        from lsxve.host import update
+        with tempfile.TemporaryDirectory() as tmp:
+            cl = Path(tmp) / "CHANGELOG.md"
+            cl.write_text("## [Unreleased]\n\n"
+                          "Update **1.1.16** (build 20261129-1800): release notes on **Manage > Update**; published on the `releases` branch (no ISO).\n\n"
+                          "Update **1.1.15** (build 20261129-1725): the Host page shows CPU cores; published on the `releases` branch (no ISO).\n\n"
+                          "ISO build **1.0.8** (build 20261129-1018), `verify_iso` 0 failures.\n", encoding="utf-8")
+            notes = manifest.changes(cl)
+        self.assertEqual([n["version"] for n in notes], ["1.1.16", "1.1.15", "1.0.8"])
+        self.assertEqual(notes[0]["text"], "Release notes on Manage > Update.")          # no markdown, no publish note
+        self.assertEqual(notes[2]["text"], "New installer ISO (LSX-VE-1.0.8-x86_64.iso).")
+        parsed = update.parse_changes(notes + [{"version": "x", "text": "bad"}, "junk"])
+        self.assertEqual(len(parsed), 3)
+        self.assertEqual([n["version"] for n in update.notes_between(parsed, "1.1.14", "1.1.16")], ["1.1.16", "1.1.15"])
+        self.assertEqual(update.notes_between(parsed, "1.1.16", "1.1.16"), [])
+        m = update.parse_manifest(dict(manifest.manifest(), changes=notes))
+        self.assertEqual(m["changes"][0]["version"], "1.1.16")
+        src = (ROOT / "build/publish.py").read_text()
+        self.assertIn('m["changes"] = manifest.changes()', src)
+
     def test_manifest_and_compare(self):
         from lsxve.host import update
         m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",

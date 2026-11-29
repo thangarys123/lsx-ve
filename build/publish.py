@@ -62,6 +62,13 @@ def main() -> None:
         sys.exit(f"{latest} describes {m.get('version')} build {m.get('build')}, not {version} build {build}")
     if m["package"]["sha256"] != manifest.manifest(pkg)["package"]["sha256"]:
         sys.exit(f"{pkg.name} does not match the checksum in {latest}")
+    # release notes from CHANGELOG.md (its line for this release is written after the build)
+    m["changes"] = manifest.changes()
+    if not any(c["version"] == version for c in m["changes"]):
+        print(f"warning: CHANGELOG.md has no 'Update **{version}**' line - hosts show no notes for it", file=sys.stderr)
+    latest.write_text(json.dumps(m, indent=2) + "
+", encoding="utf-8", newline="
+")
     if git("status", "--porcelain", "--", "src", "web/src", "packaging"):
         print("warning: uncommitted changes in src/, web/src/ or packaging/ - the package was built from them",
               file=sys.stderr)

@@ -304,6 +304,8 @@ export interface UpdateStatus {
   error: string | null; message?: string; source?: string | null; installable?: boolean; repo?: string;
   schedule?: string; next_check?: number | null; reboot_pending?: boolean; reboot_reasons?: string[]; hostname?: string;
   lsxve_available?: boolean;
+  changes?: { version: string; build?: string | null; text: string }[];
+  current_notes?: { version: string; build?: string | null; text: string } | null;
   rpm_updates?: { count: number; kernel: string | null; error?: string | null; pending: { name: string; arch: string; evr: string; installed: string }[] };
   last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number;
                   reboot_required?: boolean; reboot_reasons?: string[] } | null;

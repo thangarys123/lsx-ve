@@ -85,6 +85,26 @@ def package_name(version: str) -> str:
     return f"lsx-ve-update-{version}.tar.gz"
 
 
+def parse_changes(data: object) -> list:
+    """Release notes of the manifest (build/manifest.py changes()): plain text per version, newest first."""
+    out = []
+    if not isinstance(data, list):
+        return out
+    for c in data[:100]:
+        if (isinstance(c, dict) and isinstance(c.get("version"), str) and RE_VERSION.match(c["version"])
+                and isinstance(c.get("text"), str)):
+            b = c.get("build")
+            out.append({"version": c["version"], "build": b if isinstance(b, str) and RE_BUILD.match(b) else None,
+                        "text": c["text"][:2000]})
+    return out
+
+
+def notes_between(changes: list, after: str, upto: str) -> list:
+    """The notes of every release newer than `after` up to and including `upto` (newest first)."""
+    v = lambda s: tuple(int(x) for x in s.split("."))
+    return [c for c in changes if v(after) < v(c["version"]) <= v(upto)]
+
+
 def parse_manifest(data: object) -> dict:
     """Validate the manifest; only plain values that the UI may show or the updater needs are kept."""
     if not isinstance(data, dict) or data.get("product") != PRODUCT:
@@ -99,6 +119,7 @@ def parse_manifest(data: object) -> dict:
         val = data.get(k)
         out[k] = val if isinstance(val, str) and RE_HTTPS.match(val) else None
     out["reboot"] = data.get("reboot") is True          # the release needs a restart of the host
+    out["changes"] = parse_changes(data.get("changes"))
     from . import rpms as _rpms
     try:                                                 # Rocky Linux / EPEL updates (host/rpms.py)
         out["rpms"] = _rpms.parse(data.get("rpms"))
@@ -237,7 +258,8 @@ def status() -> dict:
           "checked": None, "latest": None, "available": False, "installable": False, "error": None,
           "source": url() or None, "repo": REPO, "schedule": f"daily at {CHECK_HOUR:02d}:00", "next_check": None,
           "last_install": _read_json(INSTALL_FILE) or None, "reboot_pending": False, "reboot_reasons": [],
-          "rpm_updates": {"count": 0, "kernel": None, "pending": []}, "lsxve_available": False}
+          "rpm_updates": {"count": 0, "kernel": None, "pending": []}, "lsxve_available": False,
+          "changes": [], "current_notes": None}
     # a restart is pending when the last install asked for one and the host has not booted since;
     # LSX-VE never restarts the host itself, the administrator does (Manage > Update > Restart now)
     li = st["last_install"] or {}
@@ -272,6 +294,9 @@ def status() -> dict:
         st["rpm_updates"] = {"count": len(pend), "kernel": rs.get("kernel"), "pending": pend[:200],
                              "error": rs.get("error")}
         st["lsxve_available"] = newer
+        notes = latest.get("changes") or []
+        st["changes"] = notes_between(notes, __version__, latest["version"]) if newer else []   # what's new
+        st["current_notes"] = next((c for c in notes if c["version"] == __version__), None)  # this release
         st["available"] = newer or bool(pend)
         st["installable"] = (newer and bool(latest.get("package"))) or bool(pend)
     return st

@@ -42,6 +42,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.1.16** (build 20261129-1830): Manage > Update shows the release notes of an available update (What's new, every version since the installed one) and of the installed release, and the update history shows what changed with every installed LSX-VE update; the notes come from CHANGELOG.md through latest.json; published on the `releases` branch (no ISO).
+
 Update **1.1.15** (build 20261129-1725): the Host page shows the same CPU cores, memory breakdown and swap as Monitor > Performance (shared panels); published on the `releases` branch (no ISO).
 
 Update **1.1.14** (build 20261129-1607): Monitor > Performance shows every CPU core (tile with load and history), memory as a stacked chart of used, buffers, cache and free with a table (total, used, buffers, cache, free, available, shared) and a swap chart; published on the `releases` branch (no ISO).

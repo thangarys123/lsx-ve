@@ -142,7 +142,8 @@ def register(ctx: Ctx) -> None:
                 res.update(ctx.agent.call("host.update_install", timeout=1200, version=ver))
                 res["services_restart"] = True
                 done.append({"kind": "lsxve", "title": f"LSX-VE {ver}",
-                             "detail": f"build {latest['build']}, updated from {__version__} (build {__build__})"})
+                             "detail": f"build {latest['build']}, updated from {__version__} (build {__build__})",
+                             "changes": update.notes_between(latest.get("changes") or [], __version__, ver)})
                 reasons += list(res.get("reboot_reasons") or [])
                 if latest.get("reboot"):              # the release itself asks for a restart (build.py --reboot)
                     reasons.append("the release asks for a restart")
@@ -193,6 +194,12 @@ def register(ctx: Ctx) -> None:
                 rows.append({"id": t["id"], "kind": "task", "title": (t["description"] or "").replace("Install ", "", 1),
                              "time": t.get("finished") or t["created"], "ok": t["state"] == "success",
                              "error": None if t["state"] == "success" else (t.get("message") or "")[:300]})
+            # entries recorded before release notes existed: take the notes of that version from the manifest
+            notes = {c["version"]: c for c in (update.status().get("latest") or {}).get("changes") or []}
+            for e in rows:
+                m = re.match(r"^LSX-VE (\d+\.\d+\.\d+)", e.get("title") or "")
+                if m and not e.get("changes") and m.group(1) in notes:
+                    e["changes"] = [notes[m.group(1)]]
             rows.sort(key=lambda e: e.get("time") or 0, reverse=True)
             return rows[:update.HISTORY_MAX]
         return json_response(await ctx.run(collect))

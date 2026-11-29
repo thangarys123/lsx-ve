@@ -264,6 +264,7 @@ function UpdateTab() {
                   {data.latest?.released ? ` — released ${data.latest.released}` : ""}
                   {data.latest?.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}
                   {updating && !rockyActive && task?.message && <div className="wu-sub">{task.message}</div>}
+                  {!updating && data.changes && data.changes.length > 0 && <ReleaseNotes notes={data.changes} title="What's new" open />}
                   {!updating && (data.latest?.notes || data.latest?.url) && <span className="wu-links wu-sub">
                     {data.latest?.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
                     {data.latest?.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
@@ -308,7 +309,8 @@ function UpdateTab() {
       <div className="wu-card wu-row">
         <Icon name="info" size={20} />
         <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span>
-          {data.last_install?.installed ? <> · updated {ts(data.last_install.installed)} from {data.last_install.previous}</> : null}</div></div>
+          {data.last_install?.installed ? <> · updated {ts(data.last_install.installed)} from {data.last_install.previous}</> : null}</div>
+          {data.current_notes && <ReleaseNotes notes={[data.current_notes]} title="What changed in this release" />}</div>
       </div>
       <div className="wu-card wu-row">
         <Icon name="globe" size={20} />
@@ -334,8 +336,23 @@ function UpdateTab() {
   );
 }
 
+interface ReleaseNote { version: string; build?: string | null; text: string }
 interface HistoryEntry { id: string; kind: "lsxve" | "rpm" | "task"; title: string; time: number; ok: boolean;
-  detail?: string; kernel?: string | null; error?: string | null }
+  detail?: string; kernel?: string | null; error?: string | null; changes?: ReleaseNote[] }
+
+/* Release notes (from CHANGELOG.md, carried in latest.json): one line per LSX-VE version. */
+function ReleaseNotes({ notes, title, open }: { notes: ReleaseNote[]; title: string; open?: boolean }) {
+  return (
+    <details className="wu-notes" open={open}>
+      <summary>{title}</summary>
+      <ul>
+        {notes.map((n) => (
+          <li key={n.version}><b className="mono">{n.version}</b><span>{n.text}</span></li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 function UpdateHistory({ onClose }: { onClose: () => void }) {
   const { data, error } = useAsync(() => api.get<HistoryEntry[]>("/api/v1/host/update/history"));
@@ -364,6 +381,7 @@ function UpdateHistory({ onClose }: { onClose: () => void }) {
                         {e.ok ? `Successfully installed on ${ts(e.time)}` : `Failed to install on ${ts(e.time)}${e.error ? ` — ${e.error}` : ""}`}
                       </div>
                       {e.detail && <div className="small muted wu-hist-detail">{e.detail}</div>}
+                      {e.changes && e.changes.length > 0 && <ReleaseNotes notes={e.changes} title={e.changes.length === 1 ? "What changed" : `What changed (${e.changes.length} releases)`} />}
                     </li>
                   ))}
                 </ul>

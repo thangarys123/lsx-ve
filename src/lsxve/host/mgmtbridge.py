@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Bridged management network: move the host's IP configuration onto a Linux bridge.
 
 VMs and containers attached to the bridge are then ordinary hosts on the

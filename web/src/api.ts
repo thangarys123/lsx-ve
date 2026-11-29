@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // LSX-VE management API client. All mutating requests carry the session CSRF token.
 
 export class ApiError extends Error {

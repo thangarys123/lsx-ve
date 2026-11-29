@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Host administration pages: alarms, maintenance mode, VM autostart, syslog / SNMP, power policy,
 // lockdown mode, account lockout and support bundles (ESXi Host > Monitor / Manage equivalents).
 import { ReactNode, useEffect, useState } from "react";

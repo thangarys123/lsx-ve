@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Guest operating system catalogue used by the VM wizard.
 
 Each entry maps a guest OS version to a device-model family (see

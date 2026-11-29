@@ -10,6 +10,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+### Changed
+- **License: GNU GPL version 2 (GPL-2.0-only)** instead of MIT. `LICENSE` holds the unmodified GPLv2
+  text from gnu.org, every source file carries `SPDX-License-Identifier: GPL-2.0-only`, `web/package.json`
+  declares it and the README explains it. The web site (lsx-ve-web) is GPLv2 as well.
+
 ### Added
 - **Updates from GitHub (Manage > Update).** Every ISO build also writes an update package
   (`dist/lsx-ve-update-<version>.tar.gz`: backend, web console, units, `install-lsxve.sh`) and a

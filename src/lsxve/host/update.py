@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """LSX-VE updates from the GitHub repository.
 
 Every ISO build (build/build.py) also writes an update package (lsx-ve-update-<version>.tar.gz: the

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """libvirt-backed hypervisor driver for LSX-VE.
 
 All methods are blocking and are called from worker threads (tasks) or via

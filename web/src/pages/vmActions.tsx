@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Power / lifecycle actions shared by the VM list and VM detail views.
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";

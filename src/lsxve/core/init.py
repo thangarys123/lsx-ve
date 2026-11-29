@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """lsxve-init: LSX-VE Core host initialisation (runs as root once per boot).
 
 * detects hardware and virtualization capabilities, loads KVM modules

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Input validation helpers shared by the API and the privileged agent.
 
 Every value coming from a client passes through one of these functions before it

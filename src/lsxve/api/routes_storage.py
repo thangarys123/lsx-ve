@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Storage endpoints: datastores (libvirt pools), volumes, physical disks, ISO library."""
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """LXC system containers.
 
 Runs inside lsxve-agent (root). Every operation validates its arguments and

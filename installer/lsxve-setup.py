@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 # LSX-VE interactive installer front-end.
 #
 # Runs inside Anaconda as the kickstart %pre script (python3, root) on tty6,

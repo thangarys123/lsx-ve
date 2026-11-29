@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Networking endpoints: host networking (NetworkManager via agent, with rollback) and virtual networks."""
 from __future__ import annotations
 

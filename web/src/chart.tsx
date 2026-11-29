@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Lightweight SVG time-series chart (no external chart library).
 import { useEffect, useMemo, useRef, useState } from "react";
 

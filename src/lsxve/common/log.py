@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Structured (JSON lines) logging. Output goes to stderr and ends up in journald."""
 from __future__ import annotations
 

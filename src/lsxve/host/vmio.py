@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """VM import / export file work for lsxve-agent (root): OVA unpacking, disk conversion with qemu-img and
 OVA packing. Every path must resolve inside the LSX-VE storage roots; nothing is ever overwritten."""
 from __future__ import annotations

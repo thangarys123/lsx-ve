@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Static verification of a built LSX-VE ISO (no virtualization required).
 
     python tests/verify_iso.py dist/LSX-VE-1.0.0-x86_64.iso

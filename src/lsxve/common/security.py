@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Password hashing and token primitives (stdlib only).
 
 Passwords use scrypt (N=2^15, r=8, p=1) with a per-password 16-byte salt.

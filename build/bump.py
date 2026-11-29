@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """Raise the LSX-VE version and build stamp in src/lsxve/__init__.py.
 
     python build/bump.py            patch + 1, build = now   (1.0.1 -> 1.0.2, 20261129-1405)

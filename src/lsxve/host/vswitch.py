@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Standard virtual switches and VLAN port groups (the ESXi vSwitch / port group model on Linux bridges).
 
 * A virtual switch is a Linux bridge with physical uplinks (br0 = the management bridge, like vSwitch0).

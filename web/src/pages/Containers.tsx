@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // LXC containers: list, create, detail (summary, snapshots, configuration), clone, delete.
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";

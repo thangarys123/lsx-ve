@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Host settings applied by lsxve-agent (root): remote syslog, SNMP, power policy (tuned), lockdown mode,
 support bundles. Configuration files are rendered from validated values; nothing user-supplied is passed
 to a shell."""

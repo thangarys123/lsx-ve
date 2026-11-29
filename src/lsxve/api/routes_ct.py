@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """LXC container endpoints.
 
 The API process is unprivileged: every container operation goes through

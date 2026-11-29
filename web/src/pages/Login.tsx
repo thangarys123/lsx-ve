@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 import { useState } from "react";
 import { api, setCsrf } from "../api";
 import { Icon, Logo } from "../icons";

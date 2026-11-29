@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Install a downloaded LSX-VE update package (runs in lsxve-agent, as root).
 
 lsxve-api downloads and verifies the package (host/update.py). The agent trusts nothing but the

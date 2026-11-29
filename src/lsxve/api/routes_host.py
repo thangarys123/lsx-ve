@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Host summary, monitoring, configuration, security and log endpoints."""
 from __future__ import annotations
 

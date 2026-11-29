@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Host alarms (the ESXi predefined alarm set, evaluated every 30 s).
 
 An alarm is identified by ``definition:object``. When its state changes (triggered, severity changed,

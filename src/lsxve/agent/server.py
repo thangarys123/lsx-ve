@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """lsxve-agent: the only privileged LSX-VE process.
 
 Listens on a Unix socket (/run/lsxve/agent.sock, mode 0660, group lsxve) and

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """API smoke test: auth, CSRF, RBAC, validation, rate limiting, WebSocket.
 
 Usage: python tests/smoke_api.py https://host[:port] username password [--insecure]

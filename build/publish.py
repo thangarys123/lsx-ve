@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
 """Publish the last build as an update for LSX-VE hosts.
 
     python build/publish.py                      push dist/latest.json + dist/lsx-ve-update-<v>.tar.gz

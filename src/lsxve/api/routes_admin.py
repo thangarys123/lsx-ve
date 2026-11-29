@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Host administration: maintenance mode, VM autostart configuration, alarms, remote syslog, SNMP, power
 policy, lockdown mode, account lockout policy and support bundles (ESXi Host > Manage / Monitor)."""
 from __future__ import annotations

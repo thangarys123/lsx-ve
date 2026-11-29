@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Authentication, users, roles, events, tasks, audit log and the live WebSocket."""
 from __future__ import annotations
 

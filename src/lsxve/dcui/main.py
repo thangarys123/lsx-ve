@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """lsxve-dcui: LSX-VE local text console (runs as root on tty1).
 
 The status screen shows the product, hostname, management URL, addresses, NIC

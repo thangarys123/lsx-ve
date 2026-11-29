@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // New virtual machine wizard. Every option maps to a field of POST /api/v1/vms.
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";

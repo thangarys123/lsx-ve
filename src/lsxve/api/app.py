@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """lsxve-api: the LSX-VE management API and web console server."""
 from __future__ import annotations
 

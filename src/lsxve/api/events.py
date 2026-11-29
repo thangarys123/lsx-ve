@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Event bus, persistent events and the task manager.
 
 * Events are persisted (``events`` table) and pushed to WebSocket subscribers.

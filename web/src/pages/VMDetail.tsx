@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 import { ReactNode, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, enc } from "../api";

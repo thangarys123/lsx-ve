@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Hardware detection from /proc and /sys (read-only, unprivileged)."""
 from __future__ import annotations
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """SQLite persistence for users, roles, sessions, tasks, events and audit log."""
 from __future__ import annotations
 

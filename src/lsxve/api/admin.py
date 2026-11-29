@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """lsxve-admin: local administration CLI (run as root on the host console).
 
     lsxve-admin list-users

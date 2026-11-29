@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Ordered VM autostart / autostop (ESXi "Autostart configuration"), run by lsxve-vm-autostart.service.
 
 ``start`` (at boot): powers on the VMs with autostart enabled in their order; after each VM waits its start

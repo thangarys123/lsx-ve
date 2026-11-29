@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Container console: xterm.js <-> /api/v1/ct-console (WebSocket) <-> pty running lxc-console on the host.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";

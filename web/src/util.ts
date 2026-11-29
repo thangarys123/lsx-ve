@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 export function bytes(n: number | null | undefined, digits = 1): string {
   if (n === null || n === undefined || isNaN(n)) return "—";
   const u = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];

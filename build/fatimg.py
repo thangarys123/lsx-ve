@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Minimal FAT12/FAT16 image editor (enough to rewrite files in efiboot.img).
 
 Supports reading a file by path and replacing the contents of an existing

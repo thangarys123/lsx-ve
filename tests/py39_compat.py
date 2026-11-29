@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Detect f-string constructs that Python 3.12+ accepts but Rocky 9's Python 3.9 rejects:
 a quote of the same kind, or a backslash, inside an f-string replacement field.
 Usage: python tests/py39_compat.py [paths...]   (needs Python 3.12+ to run)"""

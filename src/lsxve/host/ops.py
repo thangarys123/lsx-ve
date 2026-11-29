@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Privileged host operations. Executed by lsxve-agent (root) and the local console.
 
 Each public function validates its own arguments (defence in depth - the API

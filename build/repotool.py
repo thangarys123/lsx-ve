@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Resolve, download and publish the LSX-VE extra package repository.
 
 The Rocky Linux Minimal ISO does not contain the hypervisor stack (qemu-kvm,

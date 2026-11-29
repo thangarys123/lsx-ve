@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Build the LSX-VE installation ISO from the Rocky Linux 9 Minimal ISO.
 
     python build/build.py [--source Rocky-9.9-x86_64-minimal.iso] [--output dist/]

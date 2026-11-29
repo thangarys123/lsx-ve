@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Safe subprocess execution.
 
 All system commands in LSX-VE are executed through ``run``:

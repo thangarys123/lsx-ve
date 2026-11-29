@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Periodic host utilisation sampling with an in-memory history ring buffer."""
 from __future__ import annotations
 

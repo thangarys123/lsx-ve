@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Minimal, hardened HTTP/1.1 + WebSocket server on asyncio (stdlib only).
 
 Only what LSX-VE needs is implemented: fixed routes, JSON bodies, streaming request

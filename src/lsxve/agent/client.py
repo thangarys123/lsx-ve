@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Client used by the (unprivileged) API to call lsxve-agent."""
 from __future__ import annotations
 

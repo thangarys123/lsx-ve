@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // "Create VM": first the creation type (like ESXi), then either the new-VM wizard or an import from an
 // OVA / OVF package (picked on a datastore or uploaded from this computer, then the import form).
 import { useEffect, useMemo, useRef, useState } from "react";

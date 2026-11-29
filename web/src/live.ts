@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Live updates over the authenticated WebSocket (/api/v1/ws): metrics, tasks, events, VM state.
 import { useEffect, useSyncExternalStore } from "react";
 

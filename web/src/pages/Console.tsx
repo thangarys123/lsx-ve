@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // Browser VM console: noVNC (RFB over WebSocket) via the authenticated /api/v1/console proxy.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";

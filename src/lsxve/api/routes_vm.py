@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Virtual machine, snapshot, template and console endpoints."""
 from __future__ import annotations
 

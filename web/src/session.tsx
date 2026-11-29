@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 import { createContext, useContext } from "react";
 
 export interface User {

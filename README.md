@@ -88,6 +88,15 @@ Further reading: [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURIT
 
 ## Licensing
 
-The LSX-VE source in this repository is project code. The ISO also carries unmodified
-Rocky Linux packages and boot loaders under their own licenses (see `LICENSE`, `EULA` and
-`COMMUNITY-CHARTER` on the media). The web console bundles React (MIT) and noVNC (MPL-2.0).
+LSX-VE is free software: you can redistribute it and/or modify it under the terms of the
+**GNU General Public License, version 2** (GPL-2.0-only) as published by the Free Software
+Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+[LICENSE](LICENSE) for the full text. Every source file carries
+`SPDX-License-Identifier: GPL-2.0-only`.
+
+Copyright (C) 2026 The LSX-VE authors.
+
+The ISO also carries unmodified Rocky Linux packages and boot loaders under their own licenses (see
+`LICENSE`, `EULA` and `COMMUNITY-CHARTER` on the media). The web console bundles React (MIT) and
+noVNC (MPL-2.0), both compatible with distribution alongside GPL-2.0 code.

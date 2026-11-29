@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Install the LSX-VE payload onto a Rocky Linux 9 system.
 # Used by the LSX-VE installer (%post, chroot) and for manual installs:
 #     ./install-lsxve.sh [payload-dir]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """OVF 1.x descriptors: read what an OVA/OVF from VMware ESXi, Workstation or VirtualBox describes, and write
 an OVF that ESXi / vSphere can deploy (streamOptimized VMDK disks)."""
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Unit tests for pure-Python parts (run anywhere): python -m unittest tests/test_units.py"""
 import importlib.util
 import json

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """LSX-VE — Linux Server eXtended, Virtualization Environment."""
 
 # Both lines are rewritten by build/bump.py (every build of the ISO and every change):

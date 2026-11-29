@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """TLS certificate management for the management interface."""
 from __future__ import annotations
 

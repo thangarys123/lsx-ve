@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Runtime configuration for all LSX-VE components.
 
 Configuration is read from /etc/lsxve/lsxve.conf (JSON). Every key has a safe

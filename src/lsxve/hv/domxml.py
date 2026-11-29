@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Domain / volume / pool / network XML generation and parsing.
 
 All XML is produced with ElementTree from validated, typed values - never by

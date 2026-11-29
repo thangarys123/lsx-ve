@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Authentication, sessions, CSRF, rate limiting and RBAC enforcement."""
 from __future__ import annotations
 

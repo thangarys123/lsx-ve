@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";

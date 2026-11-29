@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Check that every external program LSX-VE runs is installed on the target host.
 
 The installed system is @core (mandatory + default packages of the comps group, minus the

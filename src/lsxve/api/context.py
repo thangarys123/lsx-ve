@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Shared application context and handler helpers."""
 from __future__ import annotations
 

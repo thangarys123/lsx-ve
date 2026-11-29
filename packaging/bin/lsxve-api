@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
 # LSX-VE launcher - lsxve.api.app
 import sys
 sys.path.insert(0, "/usr/lib/lsxve/python")

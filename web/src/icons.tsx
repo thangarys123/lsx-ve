@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-only
 // LSX-VE icon set (original line icons, 24x24 grid, currentColor).
 import type { CSSProperties } from "react";
 

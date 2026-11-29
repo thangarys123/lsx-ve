@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Build lsx-ve-guest-tools.iso: the ISO that "Install LSX-VE Guest Tools" mounts into a VM.
 
 Contents (the drivers themselves are the unmodified, Microsoft-signed Red Hat VirtIO drivers; only the

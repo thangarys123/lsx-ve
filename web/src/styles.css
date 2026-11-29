@@ -42,7 +42,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 
 /* ---------- shell ---------- */
 .shell { --nav-w: 248px; display: grid; grid-template-rows: 44px 1fr auto; grid-template-columns: var(--nav-w) 0 minmax(0, 1fr); height: 100%; }
-.topbar { grid-column: 1 / 4; display: flex; align-items: center; gap: 16px; padding: 0 14px;
+.topbar { grid-column: 1 / 4; min-width: 0; display: flex; align-items: center; gap: 16px; padding: 0 14px;
   background: linear-gradient(180deg, #0f1a2b, #0c1523); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 0.06em; }
 .brand .logo { width: 26px; height: 26px; }
@@ -230,7 +230,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 .alert .grow { flex: 1; }
 
 /* ---------- tasks panel ---------- */
-.tasks-pane { grid-column: 1 / 4; background: var(--bg-2); border-top: 1px solid var(--border); position: relative; }
+.tasks-pane { grid-column: 1 / 4; min-width: 0; background: var(--bg-2); border-top: 1px solid var(--border); position: relative; }
 /* drag handles: Navigator width and Recent tasks height */
 .splitter-v { position: relative; z-index: 5; }
 .splitter-v::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; }
@@ -409,4 +409,27 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
   .wu-row { flex-wrap: wrap; }
   .wu-row .wu-text { flex-basis: calc(100% - 40px); }
   .wu-row > .badge { margin-left: 36px; }
+}
+
+/* narrow windows: the top bar drops its least important parts step by step (the user menu repeats
+   user, role and version), Recent tasks keeps Task and Result and shows target and time under the task */
+.topbar > * { flex-shrink: 0; }
+.topbar .tb-host { flex-shrink: 1; min-width: 0; }
+.tb-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-user { max-width: 16ch; display: inline-block; vertical-align: bottom; }
+.topbar .dropdown > .btn { white-space: nowrap; }
+.tk-sub { display: none; }
+@media (max-width: 1100px) { .tb-build, .tb-role { display: none; } .tk-opt { display: none; } }
+@media (max-width: 760px) {
+  .topbar { gap: 10px; padding: 0 10px; }
+  .tb-word { display: none; }
+  .brand .name { display: none; }
+  .tk-target, .tk-done { display: none; }
+  .tk-sub { display: block; margin-top: 2px; }
+  .tasks-pane .th { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .topbar .version-chip { display: none; }
+  .tb-user { max-width: 9ch; }
+  .topbar { gap: 8px; }
 }

@@ -150,30 +150,31 @@ function Shell() {
           <span className="name">LSX-VE</span>
           <span className="sub">Host Client</span>
         </div>
-        <div className="host-chip">
+        <div className="host-chip tb-host" title={hostname}>
           <Icon name="host" size={14} />
-          <span className="mono">{hostname}</span>
+          <span className="mono tb-ellipsis">{hostname}</span>
         </div>
-        {maint && <div className="host-chip" title="The host is in maintenance mode"><Icon name="manage" size={14} style={{ color: "var(--warn)" }} /> Maintenance mode</div>}
+        {maint && <div className="host-chip" title="The host is in maintenance mode"><Icon name="manage" size={14} style={{ color: "var(--warn)" }} /> <span className="tb-word">Maintenance mode</span></div>}
         <div className="spacer" />
         <AlarmBadge alarms={alarms} onClick={() => navigate("/host/monitor?tab=alarms")} />
         {!connected && <div className="host-chip" title="Live updates disconnected — reconnecting">
-          <span className="conn-dot off" /> Reconnecting
+          <span className="conn-dot off" /> <span className="tb-word">Reconnecting</span>
         </div>}
         <div className="host-chip version-chip" title={`LSX-VE ${version}, build ${build}`}>
           <span>LSX-VE <b>{version}</b></span>
-          <span className="muted mono">build {build}</span>
+          <span className="muted mono tb-build">build {build}</span>
         </div>
         {update?.available && update.latest && (
           <button className="update-chip" title={`LSX-VE ${update.latest.version} (build ${update.latest.build}) is available`}
             onClick={() => navigate("/host/manage?tab=update")}>
-            <Icon name="refresh" size={13} /> Update {update.latest.version}
+            <Icon name="refresh" size={13} /> <span className="tb-word">Update {update.latest.version}</span>
           </button>
         )}
-        <Dropdown align="right" label={<><Icon name="user" size={14} /> {user.username} <span className="muted small">({user.role})</span></>}
+        <Dropdown align="right" label={<><Icon name="user" size={14} /> <span className="tb-ellipsis tb-user">{user.username}</span> <span className="muted small tb-role">({user.role})</span></>}
           items={[
             { label: "Change password", icon: "key", onClick: () => setPw(true) },
             "sep",
+            { label: `${user.username} (${user.role})`, icon: "user", onClick: () => {}, disabled: true },
             { label: `LSX-VE ${version} (build ${build})`, icon: "info", onClick: () => {}, disabled: true },
             { label: "Log out", icon: "logout", onClick: logout },
           ]} />
@@ -342,17 +343,17 @@ function TasksPane() {
         <div className="body" style={{ height: Math.min(h, maxH()) }}>
           <table className="dt">
             <thead>
-              <tr><th>Task</th><th>Target</th><th>Initiator</th><th>Queued</th><th>Started</th><th>Result</th><th>Completed</th></tr>
+              <tr><th>Task</th><th className="tk-target">Target</th><th className="tk-opt">Initiator</th><th className="tk-opt">Queued</th><th className="tk-opt">Started</th><th>Result</th><th className="tk-done">Completed</th></tr>
             </thead>
             <tbody>
               {tasks.length === 0 && <tr><td className="empty" colSpan={7}>No recent tasks</td></tr>}
               {tasks.slice(0, 30).map((t) => (
                 <tr key={t.id}>
-                  <td>{t.description}</td>
-                  <td>{t.target_name || "—"}</td>
-                  <td>{t.username}</td>
-                  <td className="nowrap">{ts(t.created)}</td>
-                  <td className="nowrap">{ts(t.started)}</td>
+                  <td className="tk-desc">{t.description}<div className="tk-sub small muted">{t.target_name || "—"} · {ts(t.finished ?? t.started ?? t.created)}</div></td>
+                  <td className="tk-target">{t.target_name || "—"}</td>
+                  <td className="tk-opt">{t.username}</td>
+                  <td className="nowrap tk-opt">{ts(t.created)}</td>
+                  <td className="nowrap tk-opt">{ts(t.started)}</td>
                   <td>
                     {t.state === "running" ? (
                       <span className="row" style={{ gap: 8 }}>
@@ -363,7 +364,7 @@ function TasksPane() {
                       <span title={t.message}><TaskState state={t.state} /> <span className="small muted">{t.state === "error" ? t.message : ""}</span></span>
                     )}
                   </td>
-                  <td className="nowrap">{ts(t.finished)}</td>
+                  <td className="nowrap tk-done">{ts(t.finished)}</td>
                 </tr>
               ))}
             </tbody>

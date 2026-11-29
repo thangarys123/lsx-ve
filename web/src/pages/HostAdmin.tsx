@@ -43,8 +43,8 @@ export function AlarmBadge({ alarms, onClick }: { alarms: Alarm[]; onClick: () =
   return (
     <button className="host-chip" onClick={onClick} title="Triggered alarms" style={{ cursor: "pointer" }}>
       <Icon name="warn" size={14} style={{ color: crit ? "var(--err)" : "var(--warn)" }} />
-      {crit > 0 && <span className="badge red">{crit} critical</span>}
-      {open.length - crit > 0 && <span className="badge amber">{open.length - crit} warning</span>}
+      {crit > 0 && <span className="badge red">{crit}<span className="tb-word"> critical</span></span>}
+      {open.length - crit > 0 && <span className="badge amber">{open.length - crit}<span className="tb-word"> warning</span></span>}
     </button>
   );
 }

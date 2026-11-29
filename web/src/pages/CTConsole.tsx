@@ -31,8 +31,7 @@ export function CTConsolePage() {
     t.open(host.current!);
     f.fit();
     term.current = t;
-    fit.current = f;
-    const enc8 = new TextEncoder();
+    fit.current = f;    const enc8 = new TextEncoder();
     const d1 = t.onData((d) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(enc8.encode(d)));
     const d2 = t.onBinary((d) => {
       const b = new Uint8Array(d.length);
@@ -42,11 +41,28 @@ export function CTConsolePage() {
     const d3 = t.onResize(({ cols, rows }) => {
       if (ws.current?.readyState === WebSocket.OPEN) ws.current.send(JSON.stringify({ type: "resize", cols, rows }));
     });
-    const onWin = () => f.fit();
-    window.addEventListener("resize", onWin);
+    // fill the whole console area whenever it changes size (window, full screen, toolbar, fonts loaded):
+    // xterm then reports the new cols/rows (onResize above), and the container's tty follows
+    // (a short timer, not requestAnimationFrame: that does not run while the tab is in the background)
+    let timer = 0;
+    const refit = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const el = host.current;
+        if (el && el.clientWidth > 0 && el.clientHeight > 0) f.fit();
+      }, 60);
+    };
+    const ro = new ResizeObserver(refit);
+    ro.observe(host.current!);
+    window.addEventListener("resize", refit);
+    document.addEventListener("fullscreenchange", refit);
+    document.fonts?.ready.then(refit).catch(() => {});
     document.title = `${name} — LSX-VE container console`;
     return () => {
-      window.removeEventListener("resize", onWin);
+      window.clearTimeout(timer);
+      ro.disconnect();
+      window.removeEventListener("resize", refit);
+      document.removeEventListener("fullscreenchange", refit);
       d1.dispose(); d2.dispose(); d3.dispose();
       ws.current?.close();
       t.dispose();
@@ -66,6 +82,10 @@ export function CTConsolePage() {
       s.onopen = () => {
         setConnected(true);
         setStatus("");
+        // the size may have changed while connecting (a resize then had nowhere to go): send it now,
+        // otherwise the container's tty keeps 80x24 and long lines overwrite each other
+        fit.current?.fit();
+        s.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
         t.focus();
         t.write("\r\n\x1b[2m[connected to the console of " + name + " — press Enter for a login prompt; Ctrl+a q detaches]\x1b[0m\r\n");
       };
@@ -101,7 +121,7 @@ export function CTConsolePage() {
           { label: "Ctrl+Z", onClick: () => send("\x1a") },
           { label: "Ctrl+a (escape prefix)", onClick: () => send("\x01") },
         ]} />
-        <Btn size="sm" icon="fullscreen" onClick={() => document.documentElement.requestFullscreen?.().then(() => fit.current?.fit())}>Full screen</Btn>
+        <Btn size="sm" icon="fullscreen" onClick={() => document.documentElement.requestFullscreen?.()}>Full screen</Btn>
         {can("ct.power") && (
           <Dropdown label="Power" icon="power" align="right" items={[
             { label: "Start", icon: "play", onClick: () => power("start").then(() => setTimeout(connect, 2500)) },

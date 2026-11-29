@@ -131,32 +131,58 @@ def kernel_state() -> dict:
     return {"running": running, "newest": newest, "restart_needed": pending}
 
 
-def status(rpms: object = None) -> dict:
-    """Which of the manifest's packages are installed in an older version."""
+def parse_names(names: object) -> List[str]:
+    """Package names a release wants on every host (manifest "install"; reach dnf as argv elements)."""
+    if names is None:
+        return []
+    if not isinstance(names, list) or len(names) > 200:
+        raise ValidationError("install", "invalid package list")
+    out = []
+    for n in names:
+        if not (isinstance(n, str) and RE_NAME.match(n)):
+            raise ValidationError("install", f"invalid package name {str(n)[:60]!r}")
+        if n not in out:
+            out.append(n)
+    return out
+
+
+def status(rpms: object = None, install: object = None) -> dict:
+    """Which of the manifest's packages are installed in an older version, and which of the packages
+    every host should have ("install") are missing."""
     want = parse(rpms)
-    inst = _installed(sorted({r["name"] for r in want}))
+    need = parse_names(install)
+    inst = _installed(sorted({r["name"] for r in want} | set(need)))
     pending = []
     for r in want:
         have = inst.get((r["name"], r["arch"]))
         if have and evr_cmp(have, r["evr"]) < 0:
             pending.append({**r, "installed": have})
+    have_names = {k[0] for k in inst}
+    missing = [n for n in need if n not in have_names]
     kernel = next((p for p in pending if p["name"] == KERNEL), None)
-    return {"pending": pending, "count": len(pending), "kernel": kernel["evr"] if kernel else None,
-            "kernel_state": kernel_state()}
+    return {"pending": pending, "count": len(pending), "missing": missing,
+            "kernel": kernel["evr"] if kernel else None, "kernel_state": kernel_state()}
 
 
-def upgrade(rpms: object = None) -> dict:
-    """dnf upgrade of the outdated packages; afterwards every one must be at least the manifest version."""
-    before = status(rpms)
+def upgrade(rpms: object = None, install: object = None) -> dict:
+    """dnf install of the missing packages, then dnf upgrade of the outdated ones; afterwards every
+    package must be installed and at least at the manifest version."""
+    before = status(rpms, install)
     names = sorted({f"{p['name']}.{p['arch']}" for p in before["pending"]})
-    if not names:
-        return {"upgraded": 0, "kernel": None, "reboot_required": before["kernel_state"]["restart_needed"],
-                "kernel_state": before["kernel_state"]}
-    proc.run(["/usr/bin/dnf", "-y", "-q", "--refresh", "upgrade", *names], timeout=3600)
-    after = status(rpms)
+    if before["missing"]:
+        # from the host's own Rocky Linux / EPEL repositories (signed); dnf is all-or-nothing
+        proc.run(["/usr/bin/dnf", "-y", "-q", "--refresh", "install", *before["missing"]], timeout=3600)
+    if names:
+        proc.run(["/usr/bin/dnf", "-y", "-q", "--refresh", "upgrade", *names], timeout=3600)
+    if not names and not before["missing"]:
+        return {"upgraded": 0, "installed": [], "kernel": None,
+                "reboot_required": before["kernel_state"]["restart_needed"], "kernel_state": before["kernel_state"]}
+    after = status(rpms, install)
+    if after["missing"]:
+        raise ValidationError("install", "the Rocky Linux / EPEL repositories did not provide: " + ", ".join(after["missing"]))
     if after["pending"]:
         left = ", ".join(f"{p['name']} {p['installed']} < {p['evr']}" for p in after["pending"][:5])
         raise ValidationError("rpms", f"the Rocky Linux repositories did not provide: {left}")
     ks = after["kernel_state"]
-    return {"upgraded": len(names), "kernel": before["kernel"], "reboot_required": ks["restart_needed"],
-            "kernel_state": ks}
+    return {"upgraded": len(names), "installed": before["missing"], "kernel": before["kernel"],
+            "reboot_required": ks["restart_needed"], "kernel_state": ks}

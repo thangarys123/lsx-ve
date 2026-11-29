@@ -123,8 +123,9 @@ def parse_manifest(data: object) -> dict:
     from . import rpms as _rpms
     try:                                                 # Rocky Linux / EPEL updates (host/rpms.py)
         out["rpms"] = _rpms.parse(data.get("rpms"))
+        out["install"] = _rpms.parse_names(data.get("install"))
     except Exception as e:   # noqa: BLE001 - ValidationError: keep the release, drop the broken list
-        out["rpms"] = []
+        out["rpms"], out["install"] = [], []
         out["rpms_error"] = str(e)[:200]
     rel = data.get("released")
     out["released"] = rel if isinstance(rel, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", rel) else None
@@ -291,7 +292,9 @@ def status() -> dict:
         newer = is_newer(latest["version"], latest["build"])
         rs = c.get("rpm_state") if isinstance(c.get("rpm_state"), dict) else {}
         pend = [r for r in (rs.get("pending") or []) if isinstance(r, dict)]
-        st["rpm_updates"] = {"count": len(pend), "kernel": rs.get("kernel"), "pending": pend[:200],
+        miss = [n for n in (rs.get("missing") or []) if isinstance(n, str)]
+        st["rpm_updates"] = {"count": len(pend) + len(miss), "updates": len(pend), "missing": miss[:200],
+                             "kernel": rs.get("kernel"), "pending": pend[:200],
                              "error": rs.get("error")}
         st["lsxve_available"] = newer
         notes = latest.get("changes") or []
@@ -302,7 +305,7 @@ def status() -> dict:
     return st
 
 
-def check(now: Optional[float] = None, rpm_probe: Optional[Callable[[list], dict]] = None) -> dict:
+def check(now: Optional[float] = None, rpm_probe: Optional[Callable[..., dict]] = None) -> dict:
     """Ask the update source for the latest release (only when enabled) and remember the answer.
 
     rpm_probe (lsxve-agent "host.rpm_status") says which of the release's Rocky Linux / EPEL packages
@@ -316,7 +319,8 @@ def check(now: Optional[float] = None, rpm_probe: Optional[Callable[[list], dict
         entry["error"] = str(e)[:300]
     if rpm_probe is not None:
         try:
-            entry["rpm_state"] = rpm_probe((entry["latest"] or {}).get("rpms") or [])
+            lt = entry["latest"] or {}
+            entry["rpm_state"] = rpm_probe(lt.get("rpms") or [], lt.get("install") or [])
         except Exception as e:   # noqa: BLE001 - agent unavailable: report it, keep the LSX-VE check
             entry["rpm_state"] = {"pending": [], "kernel": None, "error": str(e)[:200]}
     try:

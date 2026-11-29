@@ -165,6 +165,14 @@ function UpdateTab() {
   const rpmCount = plan ? plan.rpm : data.rpm_updates?.count ?? 0;
   const kernel = plan ? plan.kernel : data.rpm_updates?.kernel ?? null;
   const rockyActive = !!task?.message?.startsWith("Installing Rocky");
+  // updates of installed packages and packages the release adds to every host (manifest "install")
+  const rpmNew = data.rpm_updates?.missing ?? [];
+  const rpmUpd = data.rpm_updates?.updates ?? Math.max(0, rpmCount - rpmNew.length);
+  const rpmSummary = plan ? `${rpmCount} package${rpmCount === 1 ? "" : "s"}`
+    : [rpmUpd ? `${rpmUpd} update${rpmUpd === 1 ? "" : "s"}` : null, rpmNew.length ? `${rpmNew.length} new package${rpmNew.length === 1 ? "" : "s"}` : null].filter(Boolean).join(", ");
+  const upd = (data.rpm_updates?.pending ?? []).map((p) => p.name);
+  const rpmNames = [rpmNew.length ? `new: ${rpmNew.join(", ")}` : null,
+    upd.length ? upd.slice(0, 8).join(", ") + (upd.length > 8 ? `, +${upd.length - 8} more` : "") : null].filter(Boolean).join(" · ");
   const what = [showLsx ? `LSX-VE ${target}` : null, rpmCount ? `${rpmCount} Rocky Linux update${rpmCount === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ");
 
   let badge: Badge = "off";
@@ -282,9 +290,8 @@ function UpdateTab() {
             <div className="wu-avail-row">
               <span className="wu-item">
                 <Icon name="storage" size={18} />
-                <span>Rocky Linux updates: {rpmCount} package{rpmCount === 1 ? "" : "s"}{kernel ? <> · Linux kernel <span className="mono">{kernel}</span></> : null}
-                  <div className="wu-sub">{updating && rockyActive && task?.message ? task.message
-                    : (data.rpm_updates?.pending ?? []).slice(0, 8).map((p) => p.name).join(", ") + ((data.rpm_updates?.pending?.length ?? 0) > 8 ? `, +${(data.rpm_updates?.pending?.length ?? 0) - 8} more` : "")}
+                <span>Rocky Linux updates: {rpmSummary}{kernel ? <> · Linux kernel <span className="mono">{kernel}</span></> : null}
+                  <div className="wu-sub">{updating && rockyActive && task?.message ? task.message : rpmNames}
                     {kernel && !updating ? " · the new kernel runs after a restart, which you start" : ""}</div></span>
               </span>
               {updating && (rockyActive ? <span className="wu-progress" role="status" aria-live="polite">

@@ -561,7 +561,7 @@ def main() -> None:
         VERSION = version()
     log(f"LSX-VE {VERSION} build {bump.current()[1]}")
     if a.update_only:
-        update_only(build_web(a.skip_web), Path(a.output), a.reboot, rpm_list(a.no_rpms))
+        update_only(build_web(a.skip_web), Path(a.output), a.reboot, rpm_list(a.no_rpms), host_packages())
         return
     cfg = json.loads((HERE / "packages.json").read_text())
     src = Path(a.source)
@@ -586,9 +586,18 @@ def main() -> None:
     pkg = manifest.package(TREE / "lsxve", Path(a.output))
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
     iso = manifest.iso_entry(f"LSX-VE-{VERSION}-x86_64.iso", VERSION)
-    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot, iso, rpm_list(a.no_rpms))}")
+    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot, iso, rpm_list(a.no_rpms), host_packages())}")
     log("publish the update for LSX-VE hosts: python build/publish.py "
         "(releases branch on GitHub; --web ../lsx-ve-web also updates the web site copy)")
+
+
+def host_packages() -> list:
+    """Packages every installed host should have (build/packages.json "host_packages"): hosts installed
+    from an older ISO get the missing ones with the next update (dnf install, Manage > Update)."""
+    names = json.loads((HERE / "packages.json").read_text()).get("host_packages") or []
+    if names:
+        log(f"packages every host gets: {', '.join(names)}")
+    return names
 
 
 def rpm_list(skip: bool) -> list:
@@ -602,14 +611,14 @@ def rpm_list(skip: bool) -> list:
     return rpmupdates.for_manifest(rows)
 
 
-def update_only(dist: Path, out: Path, reboot: bool = False, rpms: list = None) -> None:
+def update_only(dist: Path, out: Path, reboot: bool = False, rpms: list = None, install: list = None) -> None:
     """Update package + manifest without the ISO: what installed hosts download (Manage > Update)."""
     p = WORK / "update" / "lsxve"
     payload(dist, p)
     pkg = manifest.package(p, out)
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
     iso = manifest.last_iso(out / "latest.json")   # no ISO now: keep naming the last one built
-    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot, iso, rpms)}")
+    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot, iso, rpms, install)}")
     log("no ISO built (--update-only); publish the update: python build/publish.py --web ../lsx-ve-web")
 
 

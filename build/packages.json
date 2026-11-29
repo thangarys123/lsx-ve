@@ -83,7 +83,16 @@
     "gzip",
     "bzip2",
     "zstd",
-    "rsync"
+    "rsync",
+    "cifs-utils"
+  ],
+  "host_packages": [
+    "htop",
+    "nload",
+    "nano",
+    "mc",
+    "net-tools",
+    "cifs-utils"
   ],
   "exclude": [
     "^cockpit",

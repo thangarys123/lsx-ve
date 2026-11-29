@@ -57,9 +57,9 @@ def register(ctx: Ctx) -> None:
     async def public_info(req: Request) -> Response:
         return json_response({"product": PRODUCT, "version": __version__, "build": __build__, "hostname": hardware.hostname()})
 
-    def rpm_probe(rpm_list: list) -> dict:
-        """Which of a release's Rocky Linux / EPEL packages this host has in an older version."""
-        return ctx.agent.call("host.rpm_status", timeout=120, rpms=rpm_list)
+    def rpm_probe(rpm_list: list, install: list = None) -> dict:
+        """Which of a release's Rocky Linux / EPEL packages this host has in an older version or lacks."""
+        return ctx.agent.call("host.rpm_status", timeout=120, rpms=rpm_list, install=install or [])
 
     # updates from the GitHub repository (host/update.py: check + download, host/updater.py: install)
     @handler
@@ -126,12 +126,13 @@ def register(ctx: Ctx) -> None:
             if n_rpm:
                 # before LSX-VE: if dnf fails, nothing of LSX-VE has changed yet (dnf itself is all-or-nothing)
                 tc.progress(40, f"Installing Rocky Linux updates: {n_rpm} package{'s' if n_rpm != 1 else ''} (dnf)")
-                r = ctx.agent.call("host.rpm_upgrade", timeout=3700, rpms=rpm_list)
-                res["rpms_upgraded"] = r.get("upgraded", 0)
+                r = ctx.agent.call("host.rpm_upgrade", timeout=3700, rpms=rpm_list, install=latest.get("install") or [])
+                res["rpms_upgraded"] = r.get("upgraded", 0) + len(r.get("installed") or [])   # updated + new
                 ks = r.get("kernel_state") or {}
                 if ks.get("restart_needed") and ks.get("newest"):
                     reasons.append(f"Linux kernel {ks['newest']}")
-                names = [f"{x['name']} {x['evr']}" for x in (st.get("rpm_updates") or {}).get("pending") or []]
+                names = [f"{x['name']} {x['evr']}" for x in (st.get("rpm_updates") or {}).get("pending") or []] + \
+                    [f"{n} (new)" for n in r.get("installed") or []]
                 done.append({"kind": "rpm", "title": f"Rocky Linux updates: {res['rpms_upgraded']} package"
                              f"{'s' if res['rpms_upgraded'] != 1 else ''}", "kernel": ks.get("newest") if reasons else None,
                              "detail": ", ".join(names[:40]) + (f", +{len(names) - 40} more" if len(names) > 40 else "")})

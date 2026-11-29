@@ -1050,6 +1050,55 @@ class VersionAndUpdate(unittest.TestCase):
         src = (ROOT / "build/publish.py").read_text()
         self.assertIn('m["changes"] = manifest.changes()', src)
 
+    def test_host_packages_installed_by_update(self):
+        """Packages every host should have (packages.json host_packages -> latest.json install): missing ones
+        are installed with dnf install, present ones are left alone."""
+        import json as _json
+        import subprocess
+        from lsxve.common.validate import ValidationError
+        from lsxve.host import rpms, update
+        cfg = _json.loads((ROOT / "build/packages.json").read_text())
+        self.assertEqual(cfg["host_packages"], ["htop", "nload", "nano", "mc", "net-tools", "cifs-utils"])
+        self.assertIn("cifs-utils", cfg["packages"])                        # on the next ISO as well
+        with self.assertRaises(ValidationError):
+            rpms.parse_names(["htop", "--setopt=x"])                      # never an option for dnf
+        installed = {"nano": "0:5.6.1-6.el9", "mc": "1:4.8.26-5.el9"}
+        calls = []
+
+        def fake_run(argv, timeout=30, input_text=None, check=True, ok_codes=(0,), extra_env=None):
+            calls.append(argv)
+            if argv[0] == "/usr/bin/dnf":
+                for n in argv[5:]:
+                    installed[n] = "0:1.0-1.el9"
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            out = "".join(f"{n} x86_64 {installed[n]}\n" if n in installed else f"package {n} is not installed\n"
+                          for n in argv[4:])
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        saved = (rpms.proc.run, getattr(rpms.os, "uname", None))
+        try:
+            rpms.proc.run = fake_run
+            rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-1.el9.x86_64"})()
+            want = cfg["host_packages"]
+            st = rpms.status([], want)
+            self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils"])
+            r = rpms.upgrade([], want)
+            dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils"]])
+            self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils"])
+            self.assertEqual(rpms.status([], want)["missing"], [])
+            self.assertEqual(rpms.upgrade([], want)["installed"], [])    # nothing left: dnf not run again
+            self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)
+            self.assertEqual(rpms.status([])["missing"], [])               # older consoles: no install list
+        finally:
+            rpms.proc.run = saved[0]
+            if saved[1] is None:
+                del rpms.os.uname
+            else:
+                rpms.os.uname = saved[1]
+        import manifest
+        m = update.parse_manifest(manifest.manifest(install=cfg["host_packages"]))
+        self.assertEqual(m["install"], cfg["host_packages"])
+
     def test_manifest_and_compare(self):
         from lsxve.host import update
         m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",

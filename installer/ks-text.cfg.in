@@ -33,7 +33,19 @@ reboot --eject
 set -e
 ROOT="${ANA_INSTALL_PATH:-/mnt/sysimage}"
 [ -d "$ROOT/etc" ] || ROOT=/mnt/sysroot
-MEDIA="$(cat /tmp/lsxve-media)"
+MEDIA="$(cat /tmp/lsxve-media 2>/dev/null || true)"
+if [ -z "$MEDIA" ] || [ ! -d "$MEDIA/lsxve/python" ]; then
+    MEDIA=""
+    for d in /run/install/repo /run/install/sources/*; do
+        if [ -d "$d/lsxve/python" ]; then MEDIA="$d"; break; fi
+    done
+fi
+if [ -z "$MEDIA" ]; then
+    for m in $(awk '{print $2}' /proc/mounts); do
+        if [ -d "$m/lsxve/python" ]; then MEDIA="$m"; break; fi
+    done
+fi
+[ -n "$MEDIA" ] || { echo "LSX-VE payload not found on the installation media" >&2; exit 1; }
 echo "copying LSX-VE payload from $MEDIA to $ROOT"
 rm -rf "$ROOT/var/tmp/lsxve-payload"
 cp -r "$MEDIA/lsxve" "$ROOT/var/tmp/lsxve-payload"

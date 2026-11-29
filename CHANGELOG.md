@@ -42,6 +42,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.1.17** (build 20261129-1853): new installer ISO; the installer and the installed host no longer load nouveau, so with integrated graphics plus an NVIDIA card (ThinkCentre M83: HD 4600 + GTX 1650) the graphical installer and the local console stay on the monitor of the integrated graphics instead of a grey screen, and the NVIDIA card stays free for passthrough; basic graphics mode is explained in the boot menu; the disk wipe touches only partitions of the chosen disk; text mode finds the installation media again if needed; verify_iso 0 failures; published on the `releases` branch.
+
 Update **1.1.16** (build 20261129-1830): Manage > Update shows the release notes of an available update (What's new, every version since the installed one) and of the installed release, and the update history shows what changed with every installed LSX-VE update; the notes come from CHANGELOG.md through latest.json; published on the `releases` branch (no ISO).
 
 Update **1.1.15** (build 20261129-1725): the Host page shows the same CPU cores, memory breakdown and swap as Monitor > Performance (shared panels); published on the `releases` branch (no ISO).

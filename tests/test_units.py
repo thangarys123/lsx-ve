@@ -154,7 +154,8 @@ class DiskLayout(unittest.TestCase):
                                    "part biosboot --fstype=biosboot --onpart=sda5",
                                    "part / --fstype=ext4 --label=lsxve-root --onpart=sda6"])
         self.assertIn("ignoredisk --only-use=sda", ks)
-        self.assertIn("bootloader --timeout=5 --boot-drive=sda", ks)
+        # nouveau off on the installed host (NVIDIA card next to integrated graphics took the console)
+        self.assertIn('bootloader --timeout=5 --boot-drive=sda --append="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau"', ks)
         sf = ns["sfdisk_script"]("sda", 100 * 1024 ** 3, False)
         self.assertIn("label: gpt", sf)
         self.assertIn("/dev/sda4 : size=250MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4", sf)

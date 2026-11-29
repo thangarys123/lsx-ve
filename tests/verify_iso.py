@@ -80,13 +80,13 @@ def main(path: str) -> int:
     isocfg = read("/isolinux/isolinux.cfg").decode()
     check(f"LABEL={label}" in isocfg and "inst.ks=hd:LABEL=" in isocfg, "isolinux.cfg uses new label + kickstart")
     default = isocfg.split("menu default", 1)[1].split("\nlabel ", 1)[0]
-    check(f":/ks.cfg quiet" in default and "inst.text" not in default, "isolinux default entry = graphical installer")
+    check(":/ks.cfg " in default and "inst.text" not in default, "isolinux default entry = graphical installer")
     check(":/ks-text.cfg inst.text" in isocfg, "isolinux offers text-mode installer")
     check("Rocky" not in isocfg, "isolinux menu rebranded")
     gcfg = read("/EFI/BOOT/grub.cfg").decode()
     check(f"-l '{label}'" in gcfg and "inst.ks=" in gcfg, "EFI grub.cfg (ISO) uses new label + kickstart")
     first = gcfg.split("menuentry ", 2)[1]
-    check(":/ks.cfg quiet" in first and "inst.text" not in first and ":/ks-text.cfg inst.text" in gcfg,
+    check(":/ks.cfg " in first and "inst.text" not in first and ":/ks-text.cfg inst.text" in gcfg,
           "EFI grub default entry = graphical installer, text mode offered")
     fat = fatimg.FatImage(read("/images/efiboot.img"))
     check(fat.read("/EFI/BOOT/grub.cfg").decode() == gcfg, "efiboot.img grub.cfg identical to ISO grub.cfg")
@@ -135,6 +135,12 @@ def main(path: str) -> int:
     check(b"blacklist btusb" in read("/lsxve/packaging/etc/lsxve-modprobe-bluetooth.conf")
           and "/etc/modprobe.d/lsxve-bluetooth.conf" in read("/lsxve/install-lsxve.sh").decode(),
           "Bluetooth disabled on the host (modprobe blacklist)")
+    check(b"blacklist nouveau" in read("/lsxve/packaging/etc/lsxve-modprobe-nouveau.conf")
+          and b"lsxve-modprobe-nouveau.conf" in read("/lsxve/install-lsxve.sh"),
+          "host blacklists nouveau (NVIDIA card next to integrated graphics)")
+    check(read("/isolinux/isolinux.cfg").count(b"rd.driver.blacklist=nouveau") >= 3
+          and b"rd.driver.blacklist=nouveau" in read("/EFI/BOOT/grub.cfg"),
+          "installer boot menus blacklist nouveau (grey screen with NVIDIA + integrated graphics)")
     check(".lsxve-datastore" in ks and ".lsxve-datastore" in gks, "datastore1 directory created on root")
     pk = ks.split("\n%packages", 1)[1].split("\n%end", 1)[0].splitlines()[1:]
     gpk = gks.split("\n%packages", 1)[1].split("\n%end", 1)[0].splitlines()[1:]

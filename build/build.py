@@ -171,9 +171,16 @@ def kickstart(cfg: dict) -> None:
         (TREE / dst).write_bytes(ks.replace("\r\n", "\n").encode())
 
 
+# No nouveau in the installer: with integrated graphics plus an NVIDIA card (ThinkCentre M83: HD 4600 +
+# GTX 1650) the graphical installer was drawn on the NVIDIA card while the monitor was on the integrated
+# one - a grey screen. The installed host gets the same (bootloader --append, /etc/modprobe.d).
+NO_NOUVEAU = "rd.driver.blacklist=nouveau modprobe.blacklist=nouveau"
+
+
 def kargs(extra: str = "", text: bool = False) -> str:
     ks = "ks-text.cfg inst.text" if text else "ks.cfg"
-    return f"inst.stage2=hd:LABEL={LABEL} inst.ks=hd:LABEL={LABEL}:/{ks} quiet{(' ' + extra) if extra else ''}"
+    return (f"inst.stage2=hd:LABEL={LABEL} inst.ks=hd:LABEL={LABEL}:/{ks} {NO_NOUVEAU} quiet"
+            f"{(' ' + extra) if extra else ''}")
 
 
 def isolinux_cfg() -> None:
@@ -226,13 +233,18 @@ label basicvideo
   menu label Install LSX-VE {VERSION} (^basic graphics mode)
   kernel vmlinuz
   append initrd=initrd.img {kargs('nomodeset')}
+  text help
+	Use this when the graphical installer shows a grey or black screen
+	(newer graphics hardware): same installer with simple video. The text
+	mode installer works on every machine.
+  endtext
 
 menu separator
 
 label rescue
   menu label ^Rescue an installed LSX-VE system
   kernel vmlinuz
-  append initrd=initrd.img inst.stage2=hd:LABEL={LABEL} inst.rescue quiet
+  append initrd=initrd.img inst.stage2=hd:LABEL={LABEL} inst.rescue {NO_NOUVEAU} quiet
 {('''
 label memtest
   menu label Run a ^memory test
@@ -278,12 +290,12 @@ menuentry 'Install LSX-VE {VERSION} (text mode)' --class fedora --class gnu-linu
 	linuxefi /images/pxeboot/vmlinuz {kargs(text=True)}
 	initrdefi /images/pxeboot/initrd.img
 }}
-menuentry 'Install LSX-VE {VERSION} (basic graphics mode)' --class fedora --class gnu-linux --class gnu --class os {{
+menuentry 'Install LSX-VE {VERSION} (basic graphics mode - grey or black screen)' --class fedora --class gnu-linux --class gnu --class os {{
 	linuxefi /images/pxeboot/vmlinuz {kargs('nomodeset')}
 	initrdefi /images/pxeboot/initrd.img
 }}
 menuentry 'Rescue an installed LSX-VE system' --class fedora --class gnu-linux --class gnu --class os {{
-	linuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL={LABEL} inst.rescue quiet
+	linuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL={LABEL} inst.rescue {NO_NOUVEAU} quiet
 	initrdefi /images/pxeboot/initrd.img
 }}
 menuentry 'UEFI firmware settings' {{

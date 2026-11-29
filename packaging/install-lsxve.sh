@@ -44,6 +44,8 @@ install -m 0644 "$PK/etc/libvirt-guests.sysconfig" /etc/sysconfig/libvirt-guests
 # no Bluetooth on the hypervisor (laptops: missing firmware, error messages at every boot)
 install -d -m 0755 /etc/modprobe.d
 install -m 0644 "$PK/etc/lsxve-modprobe-bluetooth.conf" /etc/modprobe.d/lsxve-bluetooth.conf
+# no nouveau: an NVIDIA card next to integrated graphics took over the console (and stays free for passthrough)
+install -m 0644 "$PK/etc/lsxve-modprobe-nouveau.conf" /etc/modprobe.d/lsxve-nouveau.conf
 # never suspend (laptop lid, sleep keys, idle): the host keeps running its VMs
 install -d -m 0755 /etc/systemd/logind.conf.d /etc/systemd/sleep.conf.d
 install -m 0644 "$PK/etc/lsxve-logind.conf" /etc/systemd/logind.conf.d/90-lsxve.conf

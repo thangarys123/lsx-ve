@@ -502,7 +502,9 @@ def partitioning(disk, size, uefi):
     lines = [f"ignoredisk --only-use={disk}"]
     for n, _mib, _t, ks in parts:
         lines.append(f"{ks} --onpart={part_name(disk, n)}")
-    lines.append(f"bootloader --timeout=5 --boot-drive={disk}")
+    # no nouveau on the installed host either (NVIDIA card next to integrated graphics: console on the
+    # wrong output); the card stays free for PCI passthrough
+    lines.append(f'bootloader --timeout=5 --boot-drive={disk} --append="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau"')
     return lines
 
 
@@ -519,8 +521,10 @@ def make_partitions(disk, size, uefi):
         if len(f) == 2 and f[0].startswith(dev):
             subprocess.call(["lvm", "vgchange", "-an", f[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.call(["mdadm", "--stop", "--scan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for name in sorted(os.listdir("/dev")):
-        if name.startswith(disk) and name != disk:
+    # the disk's own partitions only (lsblk lists them under the disk; a name prefix would also
+    # match another disk, e.g. sdab when sda was chosen)
+    for name in run(["lsblk", "-lno", "NAME", dev]).split()[1:]:
+        if re.fullmatch(re.escape(disk) + ("p" if disk[-1].isdigit() else "") + r"\d+", name):
             subprocess.call(["wipefs", "-a", "-q", f"/dev/{name}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.check_call(["wipefs", "-a", "-q", dev])
     p = subprocess.run(["sfdisk", "-q", "--wipe", "always", "--wipe-partitions", "always", dev],

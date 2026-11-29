@@ -10,6 +10,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+ISO build **1.0.6** (build 20261129-0936), `verify_iso` 0 failures.
+
 ISO build **1.0.5** (build 20261129-0138), `verify_iso` 0 failures.
 
 ### Added

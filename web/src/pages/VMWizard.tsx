@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
-import { Btn, Field, Loading, Modal, useAction, useAsync } from "../ui";
+import { Btn, Field, Loading, Modal, NameField, useAction, useAsync } from "../ui";
 import { bytes, cls, mib } from "../util";
 
 interface DiskSpec { datastore: string; size_gib: number; bus: string; provisioning: string; existing?: string }
@@ -141,7 +141,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
           {step === 0 && (
             <div className="form">
               <h3>Name and guest operating system</h3>
-              <Field label="Virtual machine name"><input type="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={63} /></Field>
+              <NameField label="Virtual machine name" autoFocus value={name} onChange={setName} />
               <Field label="Guest operating system" help="Sets the device models (disk controller, network adapter, clock, display) and recommended CPU, memory, disk and firmware. You can change every value in the next steps.">
                 <select value={osId} onChange={(e) => pickOs(e.target.value)}>
                   <option value="" disabled>Select the guest operating system…</option>
@@ -170,7 +170,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                   <Field label="Guest OS name"><input type="text" value={osVariant} placeholder="e.g. Haiku R1" onChange={(e) => setOsVariant(e.target.value)} maxLength={64} /></Field>
                 </div>
               )}
-              <Field label="Notes"><textarea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={1000} style={{ fontFamily: "var(--sans)" }} /></Field>
+              <Field label="Notes" help="Any text: spaces, diacritics and new lines are fine here."><textarea value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={1000} style={{ fontFamily: "var(--sans)" }} /></Field>
             </div>
           )}
           {step === 1 && (

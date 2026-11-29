@@ -3,7 +3,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "./api";
 import { Icon } from "./icons";
-import { cls, STATE_LABEL } from "./util";
+import { cls, nameProblem, NameKind, STATE_LABEL, suggestName } from "./util";
 
 /* ------------------------------------------------------------------ data loading */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
@@ -216,6 +216,27 @@ export function Confirm({ title, message, confirmLabel, cancelLabel, danger, typ
         )}
       </div>
     </Modal>
+  );
+}
+
+/** A name input for VMs, snapshots and containers: tells while typing what is not allowed (spaces,
+ *  diacritics, other characters) and offers a corrected name. */
+export function NameField({ label, value, onChange, kind = "vm", help, disabled, autoFocus }: {
+  label: ReactNode; value: string; onChange: (v: string) => void; kind?: NameKind; help?: ReactNode;
+  disabled?: boolean; autoFocus?: boolean;
+}) {
+  const problem = nameProblem(value, kind);
+  const fix = problem ? suggestName(value, kind) : "";
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <input type="text" value={value} maxLength={63} disabled={disabled} autoFocus={autoFocus}
+        aria-invalid={!!problem} className={problem ? "invalid" : undefined} onChange={(e) => onChange(e.target.value)} />
+      {problem ? (
+        <div className="err">{problem}
+          {fix && fix !== value && <> <button type="button" className="linkbtn" onClick={() => onChange(fix)}>Use “{fix}”</button></>}</div>
+      ) : help ? <div className="help">{help}</div> : null}
+    </div>
   );
 }
 

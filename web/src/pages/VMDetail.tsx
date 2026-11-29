@@ -6,7 +6,7 @@ import { TimeChart } from "../chart";
 import { Icon } from "../icons";
 import { EventRec, useLive } from "../live";
 import { useSession } from "../session";
-import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync, VmState } from "../ui";
+import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, NameField, Panel, Tabs, useAction, useAsync, VmState } from "../ui";
 import { bps, bytes, mib, OS_LABEL, pct, ts } from "../util";
 import { CloneDialog, DeleteDialog, openConsole, useVmActions } from "./vmActions";
 
@@ -428,7 +428,7 @@ function NotesDialog({ vm, onClose }: { vm: any; onClose: () => void }) {
     <Modal title={`Edit notes — ${vm.name}`} icon="edit" onClose={onClose}
       footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || text === (vm.description ?? "")}
         onClick={() => run(() => api.patch(`/api/v1/vms/${vm.uuid}`, { description: text }), "Notes saved").then((r) => r && onClose())}>Save</Btn></>}>
-      <Field label="Notes" help={`${text.length} / 1000 characters`}><textarea autoFocus maxLength={1000} rows={8} value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
+      <Field label="Notes" help={`Any text: spaces, diacritics and new lines are fine · ${text.length} / 1000 characters`}><textarea autoFocus maxLength={1000} rows={8} value={text} onChange={(e) => setText(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
     </Modal>
   );
 }
@@ -446,8 +446,8 @@ function SnapshotDialog({ vm, onClose }: { vm: any; onClose: () => void }) {
         {nonQcow.length > 0 && <div className="alert err"><Icon name="error" /><div>Snapshots need qcow2 disks. Not supported for: {nonQcow.map((d: any) => d.target).join(", ")}.</div></div>}
         {vm.hardware.firmware === "uefi" && <div className="alert info"><Icon name="info" /><div>For UEFI virtual machines the hypervisor may only accept snapshots while the VM is powered off; if it refuses, the task reports the reason.</div></div>}
         <div className="small muted">{vm.state === "running" ? "The snapshot includes the memory state of the running VM (internal qcow2 snapshot). The VM is briefly paused." : "Disk state snapshot (internal qcow2 snapshot)."}</div>
-        <Field label="Name"><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Description"><textarea value={desc} onChange={(e) => setDesc(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
+        <NameField label="Name" value={name} onChange={setName} />
+        <Field label="Description" help="Any text: spaces and diacritics are fine."><textarea value={desc} onChange={(e) => setDesc(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
       </div>
     </Modal>
   );
@@ -597,9 +597,8 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
       <div className="grid c2">
         <Panel title="General">
           <div className="form">
-            <Field label="Name" help={running ? "Power off the VM to rename it." : vm.snapshots.length ? "VMs with snapshots cannot be renamed." : undefined}>
-              <input type="text" value={name} disabled={running || vm.snapshots.length > 0} onChange={(e) => setName(e.target.value)} />
-            </Field>
+            <NameField label="Name" value={name} onChange={setName} disabled={running || vm.snapshots.length > 0}
+              help={running ? "Power off the VM to rename it." : vm.snapshots.length ? "VMs with snapshots cannot be renamed." : undefined} />
             <Field label="Guest operating system" help="Changing the family switches device models for new disks and adapters; existing devices are kept.">
               <select value={(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? osVariant : "__custom"}
                 onChange={(e) => {

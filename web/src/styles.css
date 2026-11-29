@@ -479,3 +479,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .cpu-core svg { display: block; width: 100%; }
 .cpu-core-bar { height: 3px; border-radius: 2px; background: rgba(61,139,253,.15); margin-top: 4px; overflow: hidden; }
 .cpu-core-bar i { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }
+
+/* name inputs: live hint when a character is not allowed (NameField) */
+.field input.invalid { border-color: var(--err); }
+.linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.linkbtn:hover { color: #fff; }

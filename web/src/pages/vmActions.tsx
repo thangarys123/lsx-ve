@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../session";
-import { Btn, Confirm, Dropdown, Field, Modal, useAction } from "../ui";
+import { Btn, Confirm, Dropdown, Modal, NameField, useAction } from "../ui";
+import { nameProblem } from "../util";
 
 export interface VmLite {
   uuid: string;
@@ -61,12 +62,12 @@ export function CloneDialog({ vm, onClose, mode }: { vm: VmLite; onClose: () => 
   const title = mode === "deploy" ? `Deploy VM from template ${vm.name}` : mode === "template" ? `Clone ${vm.name} to template` : `Clone ${vm.name}`;
   return (
     <Modal title={title} icon={mode === "clone" ? "clone" : "template"} onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !name}
+      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !name || !!nameProblem(name)}
         onClick={() => run(() => api.post(`/api/v1/vms/${vm.uuid}/clone`, { name, template: mode === "template", power_on: powerOn && mode !== "template" }), "Task submitted").then((r) => r && onClose())}>
         {mode === "deploy" ? "Deploy" : "Clone"}</Btn></>}>
       <div className="form">
         <div className="small muted">All virtual disks are fully copied into the same datastore. New MAC addresses and a new UUID are generated. {vm.state !== "shutoff" && <b style={{ color: "var(--warn)" }}>The source must be powered off.</b>}</div>
-        <Field label="Name of the new virtual machine"><input type="text" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <NameField label="Name of the new virtual machine" autoFocus value={name} onChange={setName} />
         {mode !== "template" && <label className="check"><input type="checkbox" checked={powerOn} onChange={(e) => setPowerOn(e.target.checked)} /> Power on after creation</label>}
       </div>
     </Modal>

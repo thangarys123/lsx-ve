@@ -306,7 +306,7 @@ function UpdateTab() {
       )}
 
       {askReboot && (
-        <Confirm title={`Restart ${data.hostname}`} confirmLabel="Restart now"
+        <Confirm title={`Restart ${data.hostname}?`} confirmLabel="Yes" cancelLabel="Cancel"
           message="The host restarts now to finish the LSX-VE update. Running virtual machines are shut down (stop action and order from Autostart) and containers are stopped; those with autostart start again. The web console is unavailable for a few minutes."
           onConfirm={reboot} onClose={() => setAskReboot(false)} />
       )}

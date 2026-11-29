@@ -7,7 +7,7 @@ import { CpuCoresPanel, MemoryPanel, SwapPanel } from "./perf";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { useSession } from "../session";
-import { Btn, Confirm, ErrorBox, Field, Loading, Meter, Panel, useAsync, useToast } from "../ui";
+import { Btn, Confirm, ErrorBox, Loading, Meter, Panel, useAsync, useToast } from "../ui";
 import { bytes, bps, duration, pct } from "../util";
 import { MaintenanceDialog, useHostState } from "./HostAdmin";
 import { CreateVm } from "./NewVm";
@@ -155,28 +155,25 @@ export function HostSummary() {
   );
 }
 
+/* Reboot / shut down the host: a plain Yes / Cancel question (the API still gets the host name as its
+   confirmation, sent by the console). */
 function PowerDialog({ action, hostname, running, onClose }: { action: "reboot" | "poweroff"; hostname: string; running: number; onClose: () => void }) {
-  const [reason, setReason] = useState("");
   const toast = useToast();
   const verb = action === "reboot" ? "Reboot" : "Shut down";
   return (
-    <Confirm danger title={`${verb} host ${hostname}`} typed={hostname} confirmLabel={verb} onClose={onClose}
+    <Confirm danger title={`${verb} host ${hostname}?`} confirmLabel="Yes" cancelLabel="Cancel" onClose={onClose}
       message={<>
         {running > 0 && <div className="alert warn"><Icon name="warn" /><div>{running} virtual machine(s) are running. They will be shut down gracefully by the guest shutdown service before the host {action === "reboot" ? "reboots" : "powers off"}; VMs configured for autostart start again after boot.</div></div>}
         The management interface will be unavailable until the host {action === "reboot" ? "is back online" : "is powered on again"}.
       </>}
       onConfirm={async () => {
         try {
-          await api.post("/api/v1/host/power", { action, confirm: hostname, reason });
+          await api.post("/api/v1/host/power", { action, confirm: hostname });
           toast({ kind: "warning", title: `${verb} initiated`, detail: "The connection will be lost shortly." });
         } catch (e: any) {
           toast({ kind: "error", title: `${verb} failed`, detail: e.message });
           throw e;
         }
-      }}>
-      <Field label="Reason (recorded in the event log)">
-        <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
-      </Field>
-    </Confirm>
+      }} />
   );
 }

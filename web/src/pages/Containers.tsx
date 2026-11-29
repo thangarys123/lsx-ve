@@ -6,7 +6,7 @@ import { api, enc } from "../api";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { useSession } from "../session";
-import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, Panel, Pill, Tabs, useAction, useAsync } from "../ui";
+import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, NameField, Panel, Pill, Tabs, useAction, useAsync } from "../ui";
 import { bytes, cls, mib, ts } from "../util";
 
 const CT_LABEL: Record<string, string> = {
@@ -227,9 +227,7 @@ function CreateContainer({ status, onClose }: { status: any; onClose: () => void
       <div className="grid c2">
         <div className="form">
           <h3>Name and image</h3>
-          <Field label="Container name" help="Also used as the container's host name.">
-            <input type="text" autoFocus value={name} maxLength={63} onChange={(e) => setName(e.target.value)} />
-          </Field>
+          <NameField label="Container name" kind="ct" autoFocus value={name} onChange={setName} help="Also used as the container's host name." />
           <Field label="Source">
             <Pill options={[["download", "Image server"], ["tarball", "Rootfs archive"]]} value={srcType} onChange={setSrcType} />
           </Field>
@@ -315,9 +313,7 @@ function CloneCt({ ct, onClose }: { ct: Ct; onClose: () => void }) {
       footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={!ok || busy}
         onClick={() => run(() => api.post(`/api/v1/containers/${enc(ct.name)}/clone`, { name }), "Clone started").then((r) => r && onClose())}>Clone</Btn></>}>
       <div className="form">
-        <Field label="New container name" help="The copy gets a new MAC address. Autostart is off for the copy.">
-          <input type="text" autoFocus value={name} maxLength={63} onChange={(e) => setName(e.target.value)} />
-        </Field>
+        <NameField label="New container name" kind="ct" autoFocus value={name} onChange={setName} help="The copy gets a new MAC address. Autostart is off for the copy." />
       </div>
     </Modal>
   );

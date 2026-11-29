@@ -290,6 +290,19 @@ class DomainXml(unittest.TestCase):
         finally:
             driver.libvirt = saved
 
+    def test_notes_take_any_text_names_do_not(self):
+        """Notes keep spaces and diacritics through the API and the domain XML; names stay plain ASCII."""
+        from lsxve.api.routes_vm import validate_spec
+        note = "Poznámka s mezerou: ěščřžýáíé ŮÚ\ndruhý řádek"
+        self.assertEqual(v.text(note, "description", 1000), note)
+        spec = validate_spec({"name": "web01", "vcpus": 1, "memory_mib": 1024, "description": note})
+        xml = domxml.tostring(domxml.build_domain(spec, "kvm", [], None, False, "admin"))
+        self.assertEqual(domxml.parse_domain(xml)["description"], note)
+        for bad in ("Můj server", "web 01", "žluťoučký", "a/b"):
+            with self.assertRaises(v.ValidationError, msg=bad):
+                v.name(bad)
+        self.assertEqual(v.name("Muj-server-1"), "Muj-server-1")
+
     def test_guest_agent_channel_state(self):
         from lsxve.api.routes_vm import validate_spec
         spec = validate_spec({"name": "lin01", "vcpus": 1, "memory_mib": 1024})

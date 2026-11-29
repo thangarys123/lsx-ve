@@ -66,8 +66,9 @@ def main() -> None:
               file=sys.stderr)
 
     url = git("remote", "get-url", a.remote)
-    name = git("config", "user.name") or "LSX-VE build"
-    email = git("config", "user.email") or "build@lsx-ve.invalid"
+    # the releases commit carries the author of the last commit on this branch
+    name = git("log", "-1", "--format=%an") or "LSX-VE build"
+    email = git("log", "-1", "--format=%ae") or "build@lsx-ve.invalid"
     print(f"publishing LSX-VE {version} build {build}: {pkg.name} ({pkg.stat().st_size // 1024} KiB) "
           f"-> {url} branch {BRANCH}")
     if a.dry_run:

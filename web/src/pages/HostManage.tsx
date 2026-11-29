@@ -43,17 +43,17 @@ function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; 
     <div className={cls("wu-glyph", spinning && "spin")}>
       <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
         <defs>
-          <linearGradient id="wuGrad" x1="0" y1="0" x2="1" y2="1">
+          <linearGradient id="wuGrad" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="56" y2="56">
             <stop offset="0" stopColor="#5cb3ff" /><stop offset="1" stopColor="#1f6fd1" />
           </linearGradient>
         </defs>
-        <g className="arrows" fill="none" stroke="url(#wuGrad)" strokeWidth="6" strokeLinecap="round">
-          <path d="M51 25 A21 21 0 0 0 14 19" />
-          <path d="M13 39 A21 21 0 0 0 50 45" />
-        </g>
-        <g className="arrows" fill="url(#wuGrad)">
-          <path d="M8 12 L20 13 L13 24 Z" />
-          <path d="M56 52 L44 51 L51 40 Z" />
+        {/* two clockwise arcs on one circle (centre 32,32, r 21), 140° each; every arrowhead sits on the
+            end of its arc, its base across the arc and its tip along the tangent */}
+        <g className="arrows">
+          <path d="M11.08 33.83 A21 21 0 0 1 46.85 17.15" fill="none" stroke="url(#wuGrad)" strokeWidth="6" strokeLinecap="round" />
+          <path d="M52.51 22.81 L51.45 12.55 L42.25 21.75 Z" fill="url(#wuGrad)" stroke="url(#wuGrad)" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M52.92 30.17 A21 21 0 0 1 17.15 46.85" fill="none" stroke="url(#wuGrad)" strokeWidth="6" strokeLinecap="round" />
+          <path d="M11.49 41.19 L12.55 51.45 L21.75 42.25 Z" fill="url(#wuGrad)" stroke="url(#wuGrad)" strokeWidth="1.5" strokeLinejoin="round" />
         </g>
       </svg>
       {badge && !spinning && (

@@ -344,10 +344,10 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .related a { display: flex; align-items: center; gap: 6px; color: var(--accent); text-decoration: underline; padding: 1px 0; }
 
 /* ---------- Manage > Update (desktop-OS style update page) ---------- */
-/* Manage > Update: scales with the width of the page (container queries on .wu), from a phone-sized
-   window up to a wide monitor: sizes grow with the width, wide pages put the information cards side by
-   side, narrow pages stack the button under the status. */
-.wu { width: 100%; max-width: 1680px; container-type: inline-size; container-name: wu;
+/* Manage > Update: fills the page at every window width (container queries on .wu): sizes grow with
+   the width, the information cards stay under each other, narrow pages stack the button under the
+   status. */
+.wu { width: 100%; container-type: inline-size; container-name: wu;
   --wu-pad: clamp(12px, 1.6cqi, 24px); --wu-gap: clamp(12px, 2cqi, 28px); --wu-glyph: clamp(48px, 6cqi, 104px); }
 .wu-hero { display: flex; align-items: center; gap: var(--wu-gap); padding: clamp(8px, 1.4cqi, 20px) 4px clamp(14px, 2.4cqi, 30px); }
 .wu-glyph { position: relative; width: var(--wu-glyph); height: var(--wu-glyph); flex: none; }
@@ -391,16 +391,6 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-links { display: flex; gap: 14px; flex-wrap: wrap; }
 .wu-fail { border-color: var(--err); margin-bottom: clamp(14px, 2cqi, 26px); }
 .wu-fail > svg { color: var(--err); }
-/* wide: information cards side by side */
-@container wu (min-width: 1100px) {
-  .wu-info { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .wu-info .wu-row { align-items: flex-start; }
-}
-@container wu (min-width: 760px) and (max-width: 1099.98px) {
-  .wu-info { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .wu-info .wu-row { align-items: flex-start; }
-  .wu-info .wu-card:last-child { grid-column: 1 / -1; }
-}
 /* narrow: the button goes under the status, full width */
 @container wu (max-width: 560px) {
   .wu-hero { flex-wrap: wrap; }

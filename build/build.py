@@ -136,8 +136,7 @@ def build_web(skip: bool) -> Path:
     return dist
 
 
-def payload(dist: Path) -> None:
-    p = TREE / "lsxve"
+def payload(dist: Path, p: Path = TREE / "lsxve") -> None:
     if p.exists():
         shutil.rmtree(p)
     ign = shutil.ignore_patterns("__pycache__", "*.pyc")
@@ -535,12 +534,17 @@ def main() -> None:
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--skip-guest-tools", action="store_true", help="do not build lsx-ve-guest-tools.iso")
     ap.add_argument("--no-bump", action="store_true", help="keep the version and build stamp (rebuild of the same release)")
+    ap.add_argument("--update-only", action="store_true",
+                    help="only the update package + latest.json for installed hosts (no ISO); publish with build/publish.py")
     a = ap.parse_args()
     global VERSION
     if not a.no_bump:          # every build gets the next version and a new build stamp
         bump.bump()
         VERSION = version()
     log(f"LSX-VE {VERSION} build {bump.current()[1]}")
+    if a.update_only:
+        update_only(build_web(a.skip_web), Path(a.output))
+        return
     cfg = json.loads((HERE / "packages.json").read_text())
     src = Path(a.source)
     WORK.mkdir(parents=True, exist_ok=True)
@@ -566,6 +570,16 @@ def main() -> None:
     log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg)}")
     log("publish the update for LSX-VE hosts: python build/publish.py "
         "(releases branch on GitHub; --web ../lsx-ve-web also updates the web site copy)")
+
+
+def update_only(dist: Path, out: Path) -> None:
+    """Update package + manifest without the ISO: what installed hosts download (Manage > Update)."""
+    p = WORK / "update" / "lsxve"
+    payload(dist, p)
+    pkg = manifest.package(p, out)
+    log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
+    log(f"update manifest: {manifest.write(out / 'latest.json', pkg)}")
+    log("no ISO built (--update-only); publish the update: python build/publish.py --web ../lsx-ve-web")
 
 
 if __name__ == "__main__":

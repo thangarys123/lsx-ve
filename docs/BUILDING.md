@@ -34,9 +34,12 @@ The web console shows both in the top bar and in *Manage > Update*.
 
 **Updates for installed hosts.** Every ISO build also writes `dist/lsx-ve-update-<version>.tar.gz`
 (the payload without the guest tools ISO) and `dist/latest.json`, which names the package with its
-size and SHA-256 (`build/manifest.py`). Commit and push the version, then publish:
+size and SHA-256 (`build/manifest.py`). Hosts only see a release once it is published: a commit
+to `main` alone changes nothing for them. For a change that needs no new ISO, build just the update
+(seconds; bumps the version like every build), commit and push the version, then publish:
 
 ```
+build/.venv/bin/python build/build.py --update-only           # dist/lsx-ve-update-<v>.tar.gz + latest.json
 build/.venv/bin/python build/publish.py --web ../lsx-ve-web   # releases branch on GitHub + web site copy
 ```
 

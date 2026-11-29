@@ -458,3 +458,19 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .ctype-opt > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .ctype-opt b { color: var(--text); font-weight: 600; }
 .ctype-opt.compact { padding: 8px 12px; }
+
+/* Monitor > Performance: memory breakdown and per-core CPU tiles */
+.span-all { grid-column: 1 / -1; }
+.mem-break { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin-top: 10px; }
+.mem-break > div { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--border); }
+.mem-break > div > span:first-child { color: var(--text-2); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+.mem-break > div > span:first-child i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.mem-break > div > b { color: var(--text); font-weight: 600; font-size: 12.5px; }
+.mem-break > div > .small { grid-column: 1 / -1; }
+.cpu-cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.cpu-core { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; min-width: 0; }
+.cpu-core-h { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); margin-bottom: 3px; }
+.cpu-core-h b { color: var(--text); font-weight: 600; }
+.cpu-core svg { display: block; width: 100%; }
+.cpu-core-bar { height: 3px; border-radius: 2px; background: rgba(61,139,253,.15); margin-top: 4px; overflow: hidden; }
+.cpu-core-bar i { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }

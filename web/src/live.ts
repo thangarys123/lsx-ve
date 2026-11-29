@@ -14,6 +14,13 @@ export interface HostSample {
   disk_write: number;
   nics: Record<string, { rx: number; tx: number }>;
   load: number[];
+  /** % per logical CPU (newer hosts) */
+  cpus?: number[];
+  /** RAM split like free(1): used by programs, buffers, cache, free; available and shared (bytes) */
+  memory?: { used: number; buffers: number; cache: number; free: number; available: number; shared: number };
+  swap_total?: number;
+  swap_used?: number;
+  swap_cached?: number;
 }
 export interface VmStat {
   cpu_pct: number;

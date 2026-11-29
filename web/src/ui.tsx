@@ -87,9 +87,9 @@ export function useAction() {
 }
 
 /* ------------------------------------------------------------------ layout pieces */
-export function Panel({ title, right, children, flush, icon }: { title?: ReactNode; right?: ReactNode; children: ReactNode; flush?: boolean; icon?: string }) {
+export function Panel({ title, right, children, flush, icon, className }: { title?: ReactNode; right?: ReactNode; children: ReactNode; flush?: boolean; icon?: string; className?: string }) {
   return (
-    <section className="panel">
+    <section className={className ? `panel ${className}` : "panel"}>
       {title !== undefined && (
         <div className="ph">
           {icon && <Icon name={icon} size={14} />}

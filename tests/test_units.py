@@ -1074,6 +1074,49 @@ class CdromMedia(unittest.TestCase):
         self.assertIn("did not take the media", body)                 # verified in the running VM
 
 
+
+class HostMetrics(unittest.TestCase):
+    """Per-CPU load and the RAM / swap breakdown of a sample (Monitor > Performance)."""
+
+    def test_per_cpu_and_memory(self):
+        from lsxve.host import metrics
+        stat = ["cpu  200 0 100 700 0 0 0 0\ncpu0 100 0 50 350 0 0 0 0\ncpu1 100 0 50 350 0 0 0 0\nintr 1\n",
+                "cpu  300 0 100 1100 0 0 0 0\ncpu0 200 0 50 350 0 0 0 0\ncpu1 100 0 50 750 0 0 0 0\nintr 1\n"]
+        kb = lambda n: f"{n} kB"
+        meminfo = "\n".join(f"{k}: {kb(v)}" for k, v in {
+            "MemTotal": 16000000, "MemFree": 2000000, "MemAvailable": 9000000, "Buffers": 500000, "Cached": 6000000,
+            "SReclaimable": 500000, "Shmem": 300000, "SwapTotal": 1000000, "SwapFree": 750000, "SwapCached": 10000}.items())
+        state = {"i": 0}
+
+        def fake_read(path):
+            if path == "/proc/stat":
+                return stat[min(state["i"], 1)]
+            if path == "/proc/meminfo":
+                return meminfo
+            if path == "/proc/loadavg":
+                return "0.10 0.20 0.30 1/100 1"
+            return ""
+        saved = metrics._read
+        try:
+            metrics._read = fake_read
+            s = metrics.HostSampler(10)
+            state["i"] = 1
+            x = s.sample()
+            self.assertEqual(x["cpus"], [100.0, 0.0])        # cpu0 busy the whole interval, cpu1 idle
+            self.assertEqual(x["cpu"], 20.0)
+            m = x["memory"]
+            k = 1024
+            self.assertEqual(m["free"], 2000000 * k)
+            self.assertEqual(m["buffers"], 500000 * k)
+            self.assertEqual(m["cache"], 6500000 * k)          # Cached + SReclaimable
+            self.assertEqual(m["used"], (16000000 - 2000000 - 500000 - 6500000) * k)
+            self.assertEqual(m["used"] + m["buffers"] + m["cache"] + m["free"], x["mem_total"])   # stacks to the total
+            self.assertEqual(x["mem_used"], (16000000 - 9000000) * k)                           # unchanged meaning
+            self.assertEqual((x["swap_total"], x["swap_used"]), (1000000 * k, 250000 * k))
+        finally:
+            metrics._read = saved
+
+
 class ContainerStaticIp(unittest.TestCase):
     """A static IPv4 address is kept in lsxve.json, not as LXC keys: with LXC keys NetworkManager in
     the container only assumed eth0 and left it down."""

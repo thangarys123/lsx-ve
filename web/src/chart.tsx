@@ -29,20 +29,29 @@ export interface Series {
   values: number[];
 }
 
-export function TimeChart({ times, series, height = 150, max, fmt, title, now }: {
+export function TimeChart({ times, series, height = 150, max, fmt, title, now, stacked }: {
   times: number[]; series: Series[]; height?: number; max?: number; fmt: (n: number) => string; title?: string; now?: string;
+  /** draw the series on top of each other (parts of a whole, e.g. memory used + cache + free) */
+  stacked?: boolean;
 }) {
   const [box, W] = useWidth<HTMLDivElement>();
   const H = height;
   const padL = 46, padR = 8, padT = 8, padB = 18;
   const ref = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // stacked: every series is drawn from the sum of the ones before it up to that sum plus its own value
+  const cum = useMemo(() => {
+    if (!stacked) return series.map((s) => s.values);
+    const acc: number[][] = [];
+    series.forEach((s, k) => acc.push(s.values.map((v, i) => (v || 0) + (k ? acc[k - 1][i] ?? 0 : 0))));
+    return acc;
+  }, [series, stacked]);
   const top = useMemo(() => {
     if (max !== undefined && max > 0 && isFinite(max)) return max;
-    const m = Math.max(1, ...series.flatMap((s) => s.values));
+    const m = Math.max(1, ...cum.flatMap((v) => v));
     const mag = Math.pow(10, Math.floor(Math.log10(m)));
     return Math.ceil(m / mag) * mag;
-  }, [series, max]);
+  }, [cum, max]);
   const n = times.length;
   const x = (i: number) => padL + (n <= 1 ? 0 : (i / (n - 1)) * (W - padL - padR));
   const y = (v: number) => padT + (1 - Math.min(v || 0, top) / top) * (H - padT - padB);
@@ -76,11 +85,15 @@ export function TimeChart({ times, series, height = 150, max, fmt, title, now }:
         {xticks.map((i) => (
           <text key={i} x={x(i)} y={H - 4} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} fontSize={9.5} fill="#7d8fa9">{axisTime(times[i], span)}</text>
         ))}
-        {n > 1 && series.map((s) => {
-          const pts = s.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+        {n > 1 && series.map((s, k) => {
+          const vals = cum[k];
+          const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+          const base = stacked && k > 0
+            ? cum[k - 1].map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse().join(" ")
+            : `${x(n - 1)},${y(0)} ${x(0)},${y(0)}`;
           return (
             <g key={s.label}>
-              <polygon points={`${x(0)},${y(0)} ${pts} ${x(n - 1)},${y(0)}`} fill={s.color} opacity={0.12} />
+              <polygon points={`${pts} ${base}`} fill={s.color} opacity={stacked ? 0.35 : 0.12} />
               <polyline points={pts} fill="none" stroke={s.color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
             </g>
           );
@@ -104,8 +117,8 @@ export function Spark({ values, color = "var(--chart-1)", max = 100, width = 90,
   if (values.length < 2) return <svg width={width} height={height} />;
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * width},${height - (Math.min(v, max) / max) * (height - 2) - 1}`).join(" ");
   return (
-    <svg width={width} height={height} style={{ display: "block" }}>
-      <polyline points={pts} fill="none" stroke={color} strokeWidth={1.4} />
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ display: "block" }}>
+      <polyline points={pts} fill="none" stroke={color} strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

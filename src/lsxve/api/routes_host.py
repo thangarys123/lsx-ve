@@ -85,20 +85,27 @@ def register(ctx: Ctx) -> None:
         pkg, user = latest["package"], req.username
         target = f"LSX-VE {latest['version']}"
 
+        ver = latest["version"]
+
+        # task progress = what Manage > Update shows like a desktop OS update: 0-60 downloading,
+        # 60-100 installing (verify, back up + install, restart); see UpdateTab in HostManage.tsx
         def run(tc):
-            tc.progress(1, f"Downloading LSX-VE {latest['version']} (build {latest['build']})")
-            name = update.download(pkg, lambda pct, msg: tc.progress(1 + pct * 70 // 100, msg))
-            tc.progress(75, "Installing (the management services restart afterwards)")
-            res = ctx.agent.call("host.update_apply", timeout=1200, file=name, sha256=pkg["sha256"],
-                                 version=latest["version"])
+            tc.progress(0, f"Downloading LSX-VE {ver} (build {latest['build']})")
+            name = update.download(pkg, lambda pct, msg: tc.progress(pct * 60 // 100, msg))
+            tc.progress(62, "Verifying the update package")
+            ctx.agent.call("host.update_prepare", timeout=300, file=name, sha256=pkg["sha256"], version=ver)
+            tc.progress(72, f"Installing LSX-VE {ver}")
+            res = ctx.agent.call("host.update_install", timeout=1200, version=ver)
             try:
                 update.UPDATE_DIR.mkdir(parents=True, exist_ok=True)
                 update.INSTALL_FILE.write_text(json.dumps({k: res.get(k) for k in (
                     "version", "build", "previous", "previous_build", "installed")}))
             except OSError:
                 pass
-            ctx.bus.event("info", "host", f"LSX-VE {latest['version']} installed (was {__version__}); "
+            ctx.bus.event("info", "host", f"LSX-VE {ver} installed (was {__version__}); "
                                           "management services are restarting", "host", target, user)
+            tc.progress(94, "Restarting the management services")
+            res.update(ctx.agent.call("host.update_finish", timeout=60, version=ver))   # restart in 4 s
             return res
 
         ctx.audit(req, "host.update.install", latest["version"], "submitted")

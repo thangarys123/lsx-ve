@@ -128,9 +128,28 @@ def _restore(src: Path) -> None:
         shutil.copytree(src / "web", WEB_DIR)
 
 
-def apply(file: str, sha256: str, version: str) -> dict:
+def _check_version(version: str) -> None:
     if not isinstance(version, str) or not update.RE_VERSION.match(version):
         raise ValidationError("version", "invalid version")
+
+
+def _staged(version: str) -> Path:
+    """The unpacked payload of prepare(), checked again before anything is installed from it."""
+    _check_version(version)
+    root = WORK_DIR / "staging" / "lsxve"
+    if WORK_DIR.is_symlink() or not root.is_dir():
+        raise ValidationError("version", "no prepared update: download it again")
+    got = _payload_version(root)[0]
+    if got != version:
+        raise ValidationError("version", f"the prepared update is LSX-VE {got or '?'}, expected {version}")
+    return root
+
+
+# The install runs as three agent calls, so the web console can show real progress for each step
+# (Manage > Update): prepare (verify + unpack), install (backup + install-lsxve.sh), finish (restart).
+def prepare(file: str, sha256: str, version: str) -> dict:
+    """Copy the downloaded package into the root-only work area, verify it and unpack it."""
+    _check_version(version)
     if file != update.package_name(version):
         raise ValidationError("file", "the package name does not match the version")
     if WORK_DIR.is_symlink():
@@ -139,12 +158,23 @@ def apply(file: str, sha256: str, version: str) -> dict:
     os.chown(WORK_DIR, 0, 0)
     os.chmod(WORK_DIR, 0o700)
     pkg = _package(file, sha256, WORK_DIR)
-    staging = WORK_DIR / "staging"
-    previous = WORK_DIR / "previous"
-    root = _unpack(pkg, staging)
+    root = _unpack(pkg, WORK_DIR / "staging")
     new_version, new_build = _payload_version(root)
     if new_version != version:
         raise ValidationError("version", f"the package holds LSX-VE {new_version or '?'}, expected {version}")
+    for f in (pkg, update.UPDATE_DIR / file):   # unlink never follows a symbolic link
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return {"version": new_version, "build": new_build, "files": sum(1 for x in root.rglob("*") if x.is_file())}
+
+
+def install(version: str) -> dict:
+    """Keep a copy of the running release, then run the new release's install-lsxve.sh."""
+    root = _staged(version)
+    new_version, new_build = _payload_version(root)
+    previous = WORK_DIR / "previous"
     LOG.info("installing LSX-VE %s (build %s) over %s (build %s)", new_version, new_build, __version__, __build__)
     _backup(previous)
     try:
@@ -157,15 +187,22 @@ def apply(file: str, sha256: str, version: str) -> dict:
         raise
     record = {"version": new_version, "build": new_build, "previous": __version__, "previous_build": __build__,
               "installed": time.time()}
-    shutil.rmtree(staging, ignore_errors=True)
-    for p in (pkg, update.UPDATE_DIR / file):   # unlink never follows a symbolic link
-        try:
-            p.unlink()
-        except OSError:
-            pass
+    shutil.rmtree(WORK_DIR / "staging", ignore_errors=True)
     # lsxve-api writes the record into its own /var/lib/lsxve/update (root writes nothing there)
     (WORK_DIR / "install.json").write_text(json.dumps(record))
-    # restart after this answer has reached lsxve-api (the agent restarts itself too)
+    return record
+
+
+def finish(version: str) -> dict:
+    """Restart the management services a few seconds after this answer (the agent restarts itself too)."""
+    _check_version(version)
     proc.run(["/usr/bin/systemd-run", "--collect", "--quiet", "--unit", f"lsxve-update-restart-{int(time.time())}",
               "--on-active=4", "/usr/bin/systemctl", "restart", *RESTART_UNITS], timeout=30)
-    return {"message": f"LSX-VE {new_version} installed; the management services restart now", **record}
+    return {"message": f"LSX-VE {version} installed; the management services restart now"}
+
+
+def apply(file: str, sha256: str, version: str) -> dict:
+    """All three steps in one call (used by LSX-VE 1.0.7-1.0.13 consoles)."""
+    prepare(file, sha256, version)
+    record = install(version)
+    return {**finish(version), **record}

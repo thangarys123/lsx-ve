@@ -391,11 +391,18 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-links { display: flex; gap: 14px; flex-wrap: wrap; }
 .wu-fail { border-color: var(--err); margin-bottom: clamp(14px, 2cqi, 26px); }
 .wu-fail > svg { color: var(--err); }
+/* update in progress, like a desktop OS update: status text over a progress bar at the end of the row */
+.wu-item { flex: 1 1 260px; min-width: 0; display: flex; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
+.wu-item > svg { color: #4cc2ff; flex: none; margin-top: 2px; }
+.wu-progress { flex: 0 1 clamp(180px, 24cqi, 320px); display: flex; flex-direction: column; gap: 7px; min-width: 160px; }
+.wu-progress-label { color: var(--text); font-size: clamp(12.5px, 0.72rem + 0.15cqi, 14px); font-variant-numeric: tabular-nums; }
+.wu-progress .wu-bar { flex: none; width: 100%; max-width: none; min-width: 0; }
 /* narrow: the button goes under the status, full width */
 @container wu (max-width: 560px) {
   .wu-hero { flex-wrap: wrap; }
   .wu-state { flex-basis: calc(100% - var(--wu-glyph) - var(--wu-gap)); }
   .wu-hero > .wu-btn, .wu-avail-row > .wu-btn { flex: 1 1 100%; }
+  .wu-progress { flex: 1 1 100%; }
   .wu-row { flex-wrap: wrap; }
   .wu-row .wu-text { flex-basis: calc(100% - 40px); }
   .wu-row > .badge { margin-left: 36px; }

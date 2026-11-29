@@ -37,6 +37,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   instead of an error; a powered-off VM gets a SATA drive as before. The VM page shows the drive as
   connected. Changing the ISO in *Edit settings* uses the same code.
 
+Update **1.0.14** (build 20261129-1351): update progress like a desktop OS update (Downloading - x%, Installing - x%, restarting; polled over HTTP so it also works without the live WebSocket), install in three agent steps (prepare, install, finish), no confirmation before Download and install, update checks read the manifest through the GitHub API (no 5-minute CDN delay); published on the `releases` branch (no ISO).
+
 Update **1.0.13** (build 20261129-1342): Manage > Update fills the window, information cards under each other, redrawn sync arrows; published on the `releases` branch (no ISO).
 
 Update **1.0.12** (build 20261129-1302), `build.py --update-only`, published on the `releases` branch (no ISO).

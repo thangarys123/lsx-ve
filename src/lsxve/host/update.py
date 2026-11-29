@@ -126,8 +126,32 @@ def _open(u: str, accept: str, timeout: float = TIMEOUT):
     return opener.open(req, timeout=timeout)
 
 
+RE_RAW = re.compile(r"^https://raw\.githubusercontent\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_./-]+)$")
+
+
+def api_url(u: str) -> Optional[str]:
+    """raw.githubusercontent.com is a CDN that keeps a file for up to 5 minutes (max-age=300, a query
+    string does not bypass it), so a release published a minute ago would not be seen. The GitHub
+    contents API answers from the repository at once; the raw address stays the fallback."""
+    m = RE_RAW.match(u)
+    if not m:
+        return None
+    owner, repo, ref, path = m.groups()
+    return f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={ref}"
+
+
 def _fetch(u: str) -> dict:
-    with _open(u, "application/json") as r:
+    api = api_url(u)
+    if api:
+        try:
+            return _fetch_one(api, "application/vnd.github.raw+json")
+        except (UpdateError, OSError, ValueError):
+            pass   # rate limit (60/h without a token) or API trouble: read the raw file instead
+    return _fetch_one(u, "application/json")
+
+
+def _fetch_one(u: str, accept: str) -> dict:
+    with _open(u, accept) as r:
         body = r.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise UpdateError("the manifest is too large")

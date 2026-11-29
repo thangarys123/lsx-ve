@@ -817,6 +817,13 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertIn('"/api/v1/host/update/install", update_install, "host.config"', src)
         agent = (ROOT / "src/lsxve/agent/server.py").read_text()
         self.assertIn('"host.update_apply": updater.apply', agent)
+        for op in ("prepare", "install", "finish"):                 # three steps: real progress in the UI
+            self.assertIn(f'"host.update_{op}": updater.{op}', agent)
+            self.assertIn(f'"host.update_{op}"', src)
+        from lsxve.host import update
+        self.assertEqual(update.api_url(update.UPDATE_URL),          # no 5-minute CDN cache on checks
+                         "https://api.github.com/repos/thangarys123/lsx-ve/contents/latest.json?ref=releases")
+        self.assertIsNone(update.api_url("https://lsx-ve.example/update/latest.json"))
         from lsxve.common import proc
         with self.assertRaises(ValueError):
             proc._env({"PATH": "/tmp"})                                   # only LSXVE_* flags

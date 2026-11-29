@@ -4,6 +4,7 @@ import { api, enc } from "../api";
 import { Icon } from "../icons";
 import { useSession } from "../session";
 import { useLive } from "../live";
+import type { Task } from "../live";
 import { AutostartTab, LockdownPanels, LoggingTab, SupportTab } from "./HostAdmin";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
 import { ago, bytes, cls, ts } from "../util";
@@ -65,15 +66,51 @@ function SyncGlyph({ badge, spinning }: { badge?: "ok" | "new" | "off" | "err"; 
   );
 }
 
+/* Phase of an update task, shown like a desktop OS update ("Downloading - 37%", "Installing - 45%").
+   The task's overall progress is set by update_install in api/routes_host.py: 0-60 downloading,
+   60-100 installing (verify 62, install 72, restart 94). */
+function updatePhase(t: Task | null, restarting: boolean): { label: string; pct: number | null } {
+  if (restarting) return { label: "Restarting services", pct: null };
+  if (!t || t.state === "queued") return { label: "Pending download", pct: null };
+  const p = Math.max(0, Math.min(100, t.progress));
+  if (p < 60) return { label: "Downloading", pct: Math.round((p / 60) * 100) };
+  if (p >= 94) return { label: "Restarting services", pct: null };
+  return { label: "Installing", pct: Math.round(((p - 60) / 40) * 100) };
+}
+
 function UpdateTab() {
   const { can } = useSession();
   const { tasks } = useLive();
   const { data, error, reload } = useAsync(() => api.get<UpdateStatus>("/api/v1/host/update"));
   const { run, busy } = useAction();
-  const [confirm, setConfirm] = useState(false);
   const [taskId, setTaskId] = useState<string | null>(null);
+  const [polled, setPolled] = useState<Task | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
-  const task = tasks.find((t) => (taskId ? t.id === taskId : t.kind === "host.update" && (t.state === "running" || t.state === "queued")));
+
+  // an install started earlier (or from another browser) is picked up when the page opens
+  useEffect(() => {
+    api.get<Task[]>("/api/v1/tasks?state=active").then((ts) => {
+      const t = (ts ?? []).find((x) => x.kind === "host.update");
+      if (t) setTaskId((cur) => cur ?? t.id);
+    }).catch(() => {});
+  }, []);
+  // progress over plain HTTP once a second: it also works where the live WebSocket does not get through
+  useEffect(() => {
+    if (!taskId) return;
+    let done = false;
+    const tick = () => {
+      if (done) return;
+      api.get<Task>(`/api/v1/tasks/${taskId}`).then((t) => {
+        setPolled(t);
+        if (t.state === "success" || t.state === "error") done = true;
+      }).catch(() => {});
+    };
+    tick();
+    const iv = window.setInterval(tick, 1000);
+    return () => { done = true; window.clearInterval(iv); };
+  }, [taskId]);
+  const live = taskId ? tasks.find((t) => t.id === taskId) : undefined;
+  const task: Task | null = (live && (!polled || live.progress >= polled.progress || live.state !== "running") ? live : polled) ?? null;
 
   // after a successful install the API restarts: wait for the new release to answer, then reload the console
   useEffect(() => {
@@ -95,47 +132,51 @@ function UpdateTab() {
   const installing = !!task && (task.state === "running" || task.state === "queued");
   const failed = task?.state === "error";
   const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
+  // no confirmation: the button itself is the decision (the host keeps a copy and VMs keep running)
   const install = async () => {
-    setConfirm(false);
-    const t = await run(() => api.post<{ id: string }>("/api/v1/host/update/install"));
-    if (t?.id) setTaskId(t.id);
+    const t = await run(() => api.post<Task>("/api/v1/host/update/install"));
+    if (t?.id) { setPolled(t); setTaskId(t.id); }
   };
   const last = data.checked ? `Last checked: ${ts(data.checked)} (${ago(data.checked)})` : "Not checked yet";
   const next = data.next_check ? ` · next check ${ts(data.next_check)}` : "";
+  const target = restarting || data.latest?.version || "";
+  const phase = updatePhase(task, restarting !== null);
+  const phaseText = phase.pct === null ? phase.label : `${phase.label} - ${phase.pct}%`;
 
   let badge: "ok" | "new" | "off" | "err" = "off";
   let title = "Updates switched off";
   let sub = "This host does not look for new LSX-VE releases.";
   if (data.enabled) {
-    if (data.available && data.latest) { badge = "new"; title = "An update is available"; sub = last + next; }
+    if (data.available && data.latest) { badge = "new"; title = "Updates available"; sub = last + next; }
     else if (data.error) { badge = "err"; title = "The last update check failed"; sub = `${last} — ${data.error}`; }
     else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last + next; }
     else { badge = "off"; title = "Not checked for updates yet"; sub = `Next check ${data.next_check ? ts(data.next_check) : "today at 17:00"}`; }
   }
-  const working = busy || installing || restarting !== null;
+  const updating = installing || restarting !== null;
+  const working = busy || updating;
 
   return (
     <div className="wu">
       <div className="wu-hero">
         <SyncGlyph badge={badge} spinning={working} />
         <div className="wu-state">
-          {restarting !== null ? (
-            <div className="wu-checking"><h2>Restarting the management services…</h2><div className="wu-bar"><i /></div>
-              <div className="wu-sub wu-full">LSX-VE {restarting} is installed. The console reloads when the host answers again.</div></div>
-          ) : installing ? (
-            <div className="wu-checking"><h2>Installing LSX-VE {data.latest?.version}…</h2>
-              <div className="wu-bar determinate"><i style={{ width: `${Math.max(2, task!.progress)}%` }} /></div>
-              <div className="wu-sub wu-full">{task!.message || "Starting"} ({task!.progress}%)</div></div>
+          {updating ? (
+            <><h2>{restarting !== null ? "Restarting to finish the update" : "Updates are being installed"}</h2>
+              <div className="wu-sub">{restarting !== null
+                ? `LSX-VE ${target} is installed. The console reloads when the host answers again; virtual machines and containers keep running.`
+                : `LSX-VE ${target} · ${phaseText} · keep this page open or come back later, the host finishes on its own`}</div></>
           ) : busy ? (
             <div className="wu-checking"><h2>Checking for updates…</h2><div className="wu-bar"><i /></div></div>
           ) : (
             <><h2>{title}</h2><div className="wu-sub">{sub}</div></>
           )}
         </div>
-        <button className="wu-btn" disabled={!data.enabled || working || !allowed} onClick={check}
-          title={!data.enabled ? "Updates are switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
-          Check for updates
-        </button>
+        {!updating && (
+          <button className="wu-btn" disabled={!data.enabled || working || !allowed} onClick={check}
+            title={!data.enabled ? "Updates are switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
+            Check for updates
+          </button>
+        )}
       </div>
 
       {failed && !working && (
@@ -145,26 +186,41 @@ function UpdateTab() {
         </div>
       )}
 
-      {data.enabled && data.available && data.latest && !busy && restarting === null && (
+      {data.enabled && ((data.available && data.latest) || updating) && !busy && (
         <div className="wu-card wu-avail">
           <div className="wu-avail-h">
-            <div><b>Available updates</b>
-              <div className="wu-sub">{data.installable ? "Downloaded from GitHub, verified (SHA-256) and installed by the host. Virtual machines and containers keep running."
+            <div><b>{updating ? "Installing updates" : "Available updates"}</b>
+              <div className="wu-sub">{data.installable || updating ? "Downloaded from GitHub, verified (SHA-256) and installed by the host. Virtual machines and containers keep running."
                 : "This release has no update package; install it from the ISO."}</div></div>
           </div>
           <div className="wu-avail-row">
-            <span>LSX-VE {data.latest.version} (build <span className="mono">{data.latest.build}</span>)
-              {data.latest.released ? ` — released ${data.latest.released}` : ""}
-              {data.latest.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}</span>
-            <span className="wu-links">
-              {data.latest.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
-              {data.latest.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
+            <span className="wu-item">
+              <Icon name="refresh" size={18} />
+              <span>LSX-VE {target} (build <span className="mono">{data.latest?.build ?? task?.result?.build ?? ""}</span>)
+                {data.latest?.released ? ` — released ${data.latest.released}` : ""}
+                {data.latest?.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}
+                {updating && task?.message && <div className="wu-sub">{task.message}</div>}</span>
             </span>
-            {data.installable && (
-              <button className="wu-btn" disabled={working || !allowed} onClick={() => setConfirm(true)}
-                title={!allowed ? "Requires the host configuration permission" : undefined}>
-                {installing ? "Installing…" : "Download and install"}
-              </button>
+            {updating ? (
+              <span className="wu-progress" role="status" aria-live="polite">
+                <span className="wu-progress-label">{phaseText}</span>
+                <span className={cls("wu-bar", phase.pct !== null && "determinate")}>
+                  <i style={phase.pct !== null ? { width: `${Math.max(2, phase.pct)}%` } : undefined} />
+                </span>
+              </span>
+            ) : (
+              <>
+                <span className="wu-links">
+                  {data.latest?.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
+                  {data.latest?.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
+                </span>
+                {data.installable && (
+                  <button className="wu-btn" disabled={working || !allowed} onClick={install}
+                    title={!allowed ? "Requires the host configuration permission" : undefined}>
+                    Download and install
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -190,12 +246,6 @@ function UpdateTab() {
           <div className="wu-sub">The daily check only reports a new release. Installing updates the LSX-VE software (backend, web console, services) and restarts the management services; Rocky Linux packages are not changed.</div></div>
       </div>
       </div>
-
-      {confirm && data.latest && (
-        <Confirm title={`Install LSX-VE ${data.latest.version}`} confirmLabel="Download and install"
-          message={`LSX-VE ${data.latest.version} (build ${data.latest.build}) is downloaded from GitHub, verified and installed. The web console and the local console restart; virtual machines and containers keep running.`}
-          onConfirm={install} onClose={() => setConfirm(false)} />
-      )}
     </div>
   );
 }

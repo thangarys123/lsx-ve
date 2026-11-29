@@ -97,6 +97,12 @@ def parse_manifest(data: object) -> dict:
         val = data.get(k)
         out[k] = val if isinstance(val, str) and RE_HTTPS.match(val) else None
     out["reboot"] = data.get("reboot") is True          # the release needs a restart of the host
+    from . import rpms as _rpms
+    try:                                                 # Rocky Linux / EPEL updates (host/rpms.py)
+        out["rpms"] = _rpms.parse(data.get("rpms"))
+    except Exception as e:   # noqa: BLE001 - ValidationError: keep the release, drop the broken list
+        out["rpms"] = []
+        out["rpms_error"] = str(e)[:200]
     rel = data.get("released")
     out["released"] = rel if isinstance(rel, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", rel) else None
     pkg = data.get("package")
@@ -208,7 +214,8 @@ def status() -> dict:
     st = {"product": PRODUCT, "version": __version__, "build": __build__, "enabled": enabled(),
           "checked": None, "latest": None, "available": False, "installable": False, "error": None,
           "source": url() or None, "repo": REPO, "schedule": f"daily at {CHECK_HOUR:02d}:00", "next_check": None,
-          "last_install": _read_json(INSTALL_FILE) or None, "reboot_pending": False, "reboot_reasons": []}
+          "last_install": _read_json(INSTALL_FILE) or None, "reboot_pending": False, "reboot_reasons": [],
+          "rpm_updates": {"count": 0, "kernel": None, "pending": []}, "lsxve_available": False}
     # a restart is pending when the last install asked for one and the host has not booted since;
     # LSX-VE never restarts the host itself, the administrator does (Manage > Update > Restart now)
     li = st["last_install"] or {}
@@ -221,21 +228,38 @@ def status() -> dict:
         st["reboot_pending"] = booted < li["installed"]
         st["reboot_reasons"] = [r for r in (li.get("reboot_reasons") or []) if isinstance(r, str)][:10]
         st["hostname"] = hardware.hostname()
+    c = _read_cache()
+    # a newer installed kernel than the running one (from the last package check): it runs after a restart
+    ks = (c.get("rpm_state") or {}).get("kernel_state") or {}
+    running = os.uname().release if hasattr(os, "uname") else ""     # no uname: development mode on Windows
+    if ks.get("restart_needed") and ks.get("newest") and running and ks["newest"] != running:
+        from . import hardware
+        st["reboot_pending"] = True
+        st["reboot_reasons"] = list(dict.fromkeys(st["reboot_reasons"] + [f"Linux kernel {ks['newest']}"]))
+        st["hostname"] = hardware.hostname()
     if not enabled():
         st["message"] = 'Updates are switched off on this host ("update_url": "off").'
         return st
     st["next_check"] = next_check()
-    c = _read_cache()
     latest = c.get("latest") if isinstance(c.get("latest"), dict) else None
     st.update({"checked": c.get("checked"), "latest": latest, "error": c.get("error")})
     if latest:
-        st["available"] = is_newer(latest["version"], latest["build"])
-        st["installable"] = st["available"] and bool(latest.get("package"))
+        newer = is_newer(latest["version"], latest["build"])
+        rs = c.get("rpm_state") if isinstance(c.get("rpm_state"), dict) else {}
+        pend = [r for r in (rs.get("pending") or []) if isinstance(r, dict)]
+        st["rpm_updates"] = {"count": len(pend), "kernel": rs.get("kernel"), "pending": pend[:200],
+                             "error": rs.get("error")}
+        st["lsxve_available"] = newer
+        st["available"] = newer or bool(pend)
+        st["installable"] = (newer and bool(latest.get("package"))) or bool(pend)
     return st
 
 
-def check(now: Optional[float] = None) -> dict:
-    """Ask the update source for the latest release (only when enabled) and remember the answer."""
+def check(now: Optional[float] = None, rpm_probe: Optional[Callable[[list], dict]] = None) -> dict:
+    """Ask the update source for the latest release (only when enabled) and remember the answer.
+
+    rpm_probe (lsxve-agent "host.rpm_status") says which of the release's Rocky Linux / EPEL packages
+    this host has in an older version."""
     if not enabled():
         raise UpdateError('Updates are switched off on this host ("update_url": "off").')
     entry: dict = {"checked": now or time.time(), "latest": None, "error": None}
@@ -243,6 +267,11 @@ def check(now: Optional[float] = None) -> dict:
         entry["latest"] = parse_manifest(_fetch(url()))
     except (UpdateError, OSError, ValueError) as e:
         entry["error"] = str(e)[:300]
+    if rpm_probe is not None:
+        try:
+            entry["rpm_state"] = rpm_probe((entry["latest"] or {}).get("rpms") or [])
+        except Exception as e:   # noqa: BLE001 - agent unavailable: report it, keep the LSX-VE check
+            entry["rpm_state"] = {"pending": [], "kernel": None, "error": str(e)[:200]}
     try:
         CACHE_FILE.write_text(json.dumps(entry))
     except OSError:

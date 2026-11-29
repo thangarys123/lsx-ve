@@ -125,7 +125,8 @@ async def update_loop(ctx: Ctx) -> None:
     while True:
         try:
             if update.due():
-                st = await ctx.run(update.check)
+                st = await ctx.run(update.check, None,
+                                   lambda r: ctx.agent.call("host.rpm_status", timeout=120, rpms=r))
                 latest = st.get("latest") or {}
                 if st.get("available") and latest.get("version") != announced:
                     announced = latest["version"]

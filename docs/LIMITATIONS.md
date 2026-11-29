@@ -126,9 +126,11 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 
 * x86-64 only.
 * `vim` is not installed (use `nano` or `mc`); `dnf install vim-enhanced` adds it back.
-* Updates: `dnf update` works for the OS. LSX-VE itself is updated in *Manage > Update* from the
-  GitHub releases branch (checked daily at 17:00); that replaces the LSX-VE software only, not Rocky
-  Linux packages, and a release that needs new RPMs has to be installed from its ISO.
+* Updates: *Manage > Update* installs the LSX-VE software from the GitHub releases branch and the
+  Rocky Linux / EPEL package updates the release names (kernel included) with `dnf` from the host's own
+  Rocky Linux and EPEL repositories, so the host needs access to those mirrors. A new kernel runs after
+  a restart, which only the administrator starts. Packages the ISO does not carry (added with
+  `dnf install`) are updated with `dnf update` as usual.
 * Remote syslog forwards everything (no per-facility filter); no TLS syslog. SNMP is v2c read-only with a
   community and source networks; there is no SNMPv3 and no trap configuration. Alarms are shown in the UI,
   the event log and syslog; there are no e-mail or script alarm actions.

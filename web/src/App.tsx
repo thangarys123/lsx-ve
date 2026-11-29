@@ -303,6 +303,8 @@ export interface UpdateStatus {
             package?: { url: string; sha256: string; size: number; file: string } | null } | null;
   error: string | null; message?: string; source?: string | null; installable?: boolean; repo?: string;
   schedule?: string; next_check?: number | null; reboot_pending?: boolean; reboot_reasons?: string[]; hostname?: string;
+  lsxve_available?: boolean;
+  rpm_updates?: { count: number; kernel: string | null; error?: string | null; pending: { name: string; arch: string; evr: string; installed: string }[] };
   last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number;
                   reboot_required?: boolean; reboot_reasons?: string[] } | null;
 }

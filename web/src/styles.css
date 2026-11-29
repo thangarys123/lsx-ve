@@ -387,6 +387,10 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-avail { margin-bottom: clamp(14px, 2cqi, 26px); }
 .wu-avail-h { padding: calc(var(--wu-pad) - 2px) calc(var(--wu-pad) + 4px); border-bottom: 1px solid var(--border); }
 .wu-avail-h b { font-weight: 500; color: var(--text); }
+.wu-avail-hb { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.wu-avail-hb > div { flex: 1 1 300px; min-width: 0; }
+.wu-avail .wu-avail-row + .wu-avail-row { border-top: 1px solid var(--border); }
+.wu-links.wu-sub { display: flex; margin-top: 4px; }
 .wu-avail-row { display: flex; align-items: center; gap: 10px clamp(12px, 1.6cqi, 22px); padding: calc(var(--wu-pad) - 2px) calc(var(--wu-pad) + 4px); flex-wrap: wrap; }
 .wu-avail-row > span:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .wu-links { display: flex; gap: 14px; flex-wrap: wrap; }

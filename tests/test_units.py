@@ -880,6 +880,69 @@ class VersionAndUpdate(unittest.TestCase):
         self.assertTrue(update.parse_manifest(manifest.manifest(reboot=True))["reboot"])
         self.assertFalse(update.parse_manifest(manifest.manifest())["reboot"])
 
+    def test_rpm_updates(self):
+        """Rocky Linux / EPEL packages of a release: version order, validation, host state, dnf upgrade."""
+        import subprocess
+        from lsxve.common.validate import ValidationError
+        from lsxve.host import rpms, update
+        cmp = rpms.evr_cmp
+        self.assertGreater(cmp("5.14.0-741.28.1.el9_9", "5.14.0-741.22.1.el9_9"), 0)
+        self.assertGreater(cmp("1:1.0-1", "2.0-1"), 0)                       # epoch wins
+        self.assertLess(cmp("4.4.2-22.b1.el9.rocky.0.1", "4.4.2-22.b1.el9_9.1.rocky.0.1"), 0)
+        self.assertLess(cmp("1.0~rc1-1", "1.0-1"), 0)                          # ~ sorts before
+        self.assertEqual(cmp("252-79.el9_9.rocky.0.1", "252-79.el9_9.rocky.0.1"), 0)
+        good = [{"name": "kernel-core", "arch": "x86_64", "evr": "5.14.0-741.28.1.el9_9"},
+                {"name": "openssh-server", "arch": "x86_64", "evr": "9.9p1-17.el9_9.rocky.0.1"},
+                {"name": "podman", "arch": "x86_64", "evr": "5.8.5-5.el9_9"}]
+        self.assertEqual(rpms.parse(good), good)
+        for bad in ([{"name": "-y", "arch": "x86_64", "evr": "1-1"}],           # never an option for dnf
+                    [{"name": "a b", "arch": "x86_64", "evr": "1-1"}], [{"name": "x", "arch": "i686", "evr": "1-1"}],
+                    [{"name": "x", "arch": "noarch", "evr": "1"}], "kernel"):
+            with self.assertRaises(ValidationError):
+                rpms.parse(bad)
+        calls = []
+        installed = {"kernel-core": "0:5.14.0-741.22.1.el9_9", "openssh-server": "0:9.9p1-16.el9_9.rocky.0.1"}
+
+        def fake_run(argv, timeout=30, input_text=None, check=True, ok_codes=(0,), extra_env=None):
+            calls.append(argv)
+            if argv[0] == "/usr/bin/dnf":
+                installed.update({"kernel-core": "0:5.14.0-741.28.1.el9_9", "openssh-server": "0:9.9p1-17.el9_9.rocky.0.1"})
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            out = "".join(f"{n} x86_64 {installed[n]}\n" if n in installed else f"package {n} is not installed\n"
+                          for n in argv[4:])
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        saved = (rpms.proc.run, getattr(rpms.os, "uname", None))
+        try:
+            rpms.proc.run = fake_run
+            rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-741.22.1.el9_9.x86_64"})()
+            st = rpms.status(good)
+            self.assertEqual([x["name"] for x in st["pending"]], ["kernel-core", "openssh-server"])   # podman not installed
+            self.assertEqual(st["kernel"], "5.14.0-741.28.1.el9_9")
+            self.assertFalse(st["kernel_state"]["restart_needed"])
+            r = rpms.upgrade(good)
+            dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "upgrade", "kernel-core.x86_64", "openssh-server.x86_64"]])
+            self.assertEqual(r["upgraded"], 2)
+            self.assertTrue(r["reboot_required"])                               # new kernel, still running the old one
+            self.assertEqual(r["kernel_state"]["newest"], "5.14.0-741.28.1.el9_9.x86_64")
+            self.assertEqual(rpms.upgrade(good)["upgraded"], 0)                 # nothing left: dnf is not run again
+            self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)
+        finally:
+            rpms.proc.run = saved[0]
+            if saved[1] is None:
+                del rpms.os.uname
+            else:
+                rpms.os.uname = saved[1]
+        # the manifest keeps the list; a broken list drops only the packages, not the release
+        import manifest
+        m = manifest.manifest(rpms=good)
+        self.assertEqual(update.parse_manifest(m)["rpms"], good)
+        broken = update.parse_manifest(dict(m, rpms=[{"name": "-rf", "arch": "x86_64", "evr": "1-1"}]))
+        self.assertEqual(broken["rpms"], [])
+        self.assertIn("rpms_error", broken)
+        from lsxve.common import proc
+        self.assertIn("/usr/bin/dnf", proc.ALLOWED)
+
     def test_manifest_and_compare(self):
         from lsxve.host import update
         m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",

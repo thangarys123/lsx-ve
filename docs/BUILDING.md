@@ -40,6 +40,8 @@ to `main` alone changes nothing for them. For a change that needs no new ISO, bu
 
 ```
 build/.venv/bin/python build/build.py --update-only           # dist/lsx-ve-update-<v>.tar.gz + latest.json
+#   Rocky Linux / EPEL updates of the ISO's RPMs (kernel included) go into latest.json as "rpms";
+#   hosts install them with dnf (build/rpmupdates.py lists them; --no-rpms leaves them out)
 #   --reboot: the release needs a host restart (hosts show "Restart required", never restart on their own)
 #   build/bump.py --set 1.1.8 then --no-bump: publish exactly that version
 build/.venv/bin/python build/publish.py --web ../lsx-ve-web   # releases branch on GitHub + web site copy

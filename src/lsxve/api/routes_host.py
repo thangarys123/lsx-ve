@@ -57,6 +57,10 @@ def register(ctx: Ctx) -> None:
     async def public_info(req: Request) -> Response:
         return json_response({"product": PRODUCT, "version": __version__, "build": __build__, "hostname": hardware.hostname()})
 
+    def rpm_probe(rpm_list: list) -> dict:
+        """Which of a release's Rocky Linux / EPEL packages this host has in an older version."""
+        return ctx.agent.call("host.rpm_status", timeout=120, rpms=rpm_list)
+
     # updates from the GitHub repository (host/update.py: check + download, host/updater.py: install)
     @handler
     async def update_status(req: Request) -> Response:
@@ -66,7 +70,7 @@ def register(ctx: Ctx) -> None:
     async def update_check(req: Request) -> Response:
         if not update.enabled():
             raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
-        st = await ctx.run(update.check)
+        st = await ctx.run(update.check, None, rpm_probe)
         ctx.audit(req, "host.update.check", (st.get("latest") or {}).get("version", ""),
                   "failure" if st.get("error") else "success")
         return json_response(st)
@@ -75,51 +79,83 @@ def register(ctx: Ctx) -> None:
     async def update_install(req: Request) -> Response:
         if not update.enabled():
             raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
-        st = await ctx.run(update.check)            # always install what the source names right now
+        st = await ctx.run(update.check, None, rpm_probe)   # always install what the source names right now
         latest = st.get("latest") or {}
         if st.get("error"):
             raise HTTPError(502, f"The update source could not be read: {st['error']}", "update_source")
         if not st.get("available"):
-            raise HTTPError(409, f"LSX-VE {__version__} (build {__build__}) is the latest release", "up_to_date")
+            raise HTTPError(409, f"LSX-VE {__version__} (build {__build__}) and its packages are up to date", "up_to_date")
         if not st.get("installable"):
             raise HTTPError(409, f"LSX-VE {latest.get('version')} has no update package in its manifest", "no_package")
-        pkg, user = latest["package"], req.username
-        target = f"LSX-VE {latest['version']}"
-
+        user = req.username
         ver = latest["version"]
+        lsx = bool(st.get("lsxve_available")) and bool(latest.get("package"))   # new LSX-VE software
+        rpm_list = latest.get("rpms") or []
+        n_rpm = int((st.get("rpm_updates") or {}).get("count") or 0)            # outdated Rocky / EPEL packages
+        target = f"LSX-VE {ver}" if lsx else "Rocky Linux updates"
+        pkg = latest.get("package")
 
-        # task progress = what Manage > Update shows like a desktop OS update: 0-60 downloading,
-        # 60-100 installing (verify, back up + install, restart); see UpdateTab in HostManage.tsx
+        # task progress = what Manage > Update shows like a desktop OS update: 0-35 downloading LSX-VE,
+        # 35-94 installing (verify, Rocky Linux packages with dnf, LSX-VE), 94-100 restarting the
+        # management services; see updatePhase in HostManage.tsx
         def run(tc):
-            tc.progress(0, f"Downloading LSX-VE {ver} (build {latest['build']})")
-            name = update.download(pkg, lambda pct, msg: tc.progress(pct * 60 // 100, msg))
-            tc.progress(62, "Verifying the update package")
-            ctx.agent.call("host.update_prepare", timeout=300, file=name, sha256=pkg["sha256"], version=ver)
-            tc.progress(72, f"Installing LSX-VE {ver}")
-            res = ctx.agent.call("host.update_install", timeout=1200, version=ver)
-            if latest.get("reboot"):                  # the release itself asks for a restart (build.py --reboot)
-                res["reboot_required"] = True
-                res["reboot_reasons"] = list(res.get("reboot_reasons") or []) + ["the release asks for a restart"]
-            before = update.status()               # a restart still pending from an earlier update stays pending
+            res: dict = {"version": __version__, "build": __build__, "services_restart": lsx}
+            reasons: list = []
+            if lsx:
+                tc.progress(0, f"Downloading LSX-VE {ver} (build {latest['build']})")
+                name = update.download(pkg, lambda pct, msg: tc.progress(pct * 35 // 100, msg))
+                tc.progress(37, "Verifying the update package")
+                ctx.agent.call("host.update_prepare", timeout=300, file=name, sha256=pkg["sha256"], version=ver)
+            if n_rpm:
+                # before LSX-VE: if dnf fails, nothing of LSX-VE has changed yet (dnf itself is all-or-nothing)
+                tc.progress(40, f"Installing Rocky Linux updates: {n_rpm} package{'s' if n_rpm != 1 else ''} (dnf)")
+                r = ctx.agent.call("host.rpm_upgrade", timeout=3700, rpms=rpm_list)
+                res["rpms_upgraded"] = r.get("upgraded", 0)
+                ks = r.get("kernel_state") or {}
+                if ks.get("restart_needed") and ks.get("newest"):
+                    reasons.append(f"Linux kernel {ks['newest']}")
+                ctx.bus.event("info", "host", f"Rocky Linux updates installed: {res['rpms_upgraded']} package(s)"
+                              + (f", new kernel {ks['newest']}" if reasons else ""), "host", target, user)
+            if lsx:
+                tc.progress(75, f"Installing LSX-VE {ver}")
+                res.update(ctx.agent.call("host.update_install", timeout=1200, version=ver))
+                res["services_restart"] = True
+                reasons += list(res.get("reboot_reasons") or [])
+                if latest.get("reboot"):              # the release itself asks for a restart (build.py --reboot)
+                    reasons.append("the release asks for a restart")
+            before = update.status()                  # a restart still pending from earlier stays pending
             if before.get("reboot_pending"):
-                res["reboot_required"] = True
-                res["reboot_reasons"] = list(dict.fromkeys(list(before.get("reboot_reasons") or [])
-                                                           + list(res.get("reboot_reasons") or [])))
-            try:
-                update.UPDATE_DIR.mkdir(parents=True, exist_ok=True)
-                update.INSTALL_FILE.write_text(json.dumps({k: res.get(k) for k in (
-                    "version", "build", "previous", "previous_build", "installed", "reboot_required", "reboot_reasons")}))
-            except OSError:
+                reasons = list(before.get("reboot_reasons") or []) + reasons
+            reasons = list(dict.fromkeys(reasons))
+            res["reboot_required"], res["reboot_reasons"] = bool(reasons), reasons
+            if lsx or reasons:
+                rec = update.status().get("last_install") or {}
+                if lsx:
+                    rec = {k: res.get(k) for k in ("version", "build", "previous", "previous_build", "installed")}
+                rec.update(reboot_required=bool(reasons), reboot_reasons=reasons,
+                           installed=rec.get("installed") or time.time())
+                try:
+                    update.UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+                    update.INSTALL_FILE.write_text(json.dumps(rec))
+                except OSError:
+                    pass
+            try:                                      # refresh what the page shows (packages now current)
+                update.check(None, rpm_probe)
+            except Exception:  # noqa: BLE001
                 pass
+            if not lsx:
+                tc.progress(100, f"Rocky Linux updates installed: {res.get('rpms_upgraded', 0)} package(s)")
+                return {**res, "message": f"Rocky Linux updates installed: {res.get('rpms_upgraded', 0)} package(s)"}
             ctx.bus.event("info", "host", f"LSX-VE {ver} installed (was {__version__}); "
                                           "management services are restarting", "host", target, user)
             tc.progress(94, "Restarting the management services")
             res.update(ctx.agent.call("host.update_finish", timeout=60, version=ver))   # restart in 4 s
             return res
 
-        ctx.audit(req, "host.update.install", latest["version"], "submitted")
-        t = ctx.tasks.submit("host.update", f"Install LSX-VE {latest['version']}", run, user, "host:update",
-                             target, "host")
+        what = (f"LSX-VE {ver}" if lsx else "") + (" and " if lsx and n_rpm else "") + \
+            (f"{n_rpm} Rocky Linux update{'s' if n_rpm != 1 else ''}" if n_rpm else "")
+        ctx.audit(req, "host.update.install", ver, "submitted", rpms=n_rpm)
+        t = ctx.tasks.submit("host.update", f"Install {what}", run, user, "host:update", target, "host")
         return json_response(t, 202)
 
     @handler

@@ -42,6 +42,7 @@ import guesttools  # noqa: E402
 import bump  # noqa: E402
 import manifest  # noqa: E402
 import repotool  # noqa: E402
+import rpmupdates  # noqa: E402
 
 try:
     import pycdlib
@@ -537,6 +538,8 @@ def main() -> None:
     ap.add_argument("--no-bump", action="store_true", help="keep the version and build stamp (rebuild of the same release)")
     ap.add_argument("--reboot", action="store_true",
                     help="this release needs a restart of the host: Manage > Update shows Restart required (never automatic)")
+    ap.add_argument("--no-rpms", action="store_true",
+                    help="leave the Rocky Linux / EPEL package updates out of latest.json")
     ap.add_argument("--update-only", action="store_true",
                     help="only the update package + latest.json for installed hosts (no ISO); publish with build/publish.py")
     a = ap.parse_args()
@@ -546,7 +549,7 @@ def main() -> None:
         VERSION = version()
     log(f"LSX-VE {VERSION} build {bump.current()[1]}")
     if a.update_only:
-        update_only(build_web(a.skip_web), Path(a.output), a.reboot)
+        update_only(build_web(a.skip_web), Path(a.output), a.reboot, rpm_list(a.no_rpms))
         return
     cfg = json.loads((HERE / "packages.json").read_text())
     src = Path(a.source)
@@ -571,19 +574,30 @@ def main() -> None:
     pkg = manifest.package(TREE / "lsxve", Path(a.output))
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
     iso = manifest.iso_entry(f"LSX-VE-{VERSION}-x86_64.iso", VERSION)
-    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot, iso)}")
+    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json', pkg, a.reboot, iso, rpm_list(a.no_rpms))}")
     log("publish the update for LSX-VE hosts: python build/publish.py "
         "(releases branch on GitHub; --web ../lsx-ve-web also updates the web site copy)")
 
 
-def update_only(dist: Path, out: Path, reboot: bool = False) -> None:
+def rpm_list(skip: bool) -> list:
+    """Rocky Linux / EPEL updates of the ISO's packages for latest.json (hosts install them with dnf)."""
+    if skip:
+        log("Rocky Linux package updates left out (--no-rpms)")
+        return []
+    rows = rpmupdates.compute(TREE)
+    kern = next((r for r in rows if r["name"] == "kernel-core"), None)
+    log(f"Rocky Linux / EPEL updates for hosts: {len(rows)} package(s)" + (f", kernel {kern['evr']}" if kern else ""))
+    return rpmupdates.for_manifest(rows)
+
+
+def update_only(dist: Path, out: Path, reboot: bool = False, rpms: list = None) -> None:
     """Update package + manifest without the ISO: what installed hosts download (Manage > Update)."""
     p = WORK / "update" / "lsxve"
     payload(dist, p)
     pkg = manifest.package(p, out)
     log(f"update package: {pkg} ({pkg.stat().st_size // 1024} KiB)")
     iso = manifest.last_iso(out / "latest.json")   # no ISO now: keep naming the last one built
-    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot, iso)}")
+    log(f"update manifest: {manifest.write(out / 'latest.json', pkg, reboot, iso, rpms)}")
     log("no ISO built (--update-only); publish the update: python build/publish.py --web ../lsx-ve-web")
 
 

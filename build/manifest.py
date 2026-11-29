@@ -64,7 +64,8 @@ def package(payload: Path, out_dir: Path) -> Path:
     return dest
 
 
-def manifest(pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None) -> dict:
+def manifest(pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None,
+             rpms: Optional[list] = None) -> dict:
     version, build = bump.current()
     m = {"product": "LSX-VE", "version": version, "build": build,
          "released": f"{build[0:4]}-{build[4:6]}-{build[6:8]}", "url": DOWNLOAD, "notes": NOTES}
@@ -75,6 +76,8 @@ def manifest(pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dic
             raise SystemExit(f"{pkg.name} is not the update package of LSX-VE {version}")
         m["package"] = {"url": f"{RAW}/{pkg.name}", "sha256": hashlib.sha256(pkg.read_bytes()).hexdigest(),
                         "size": pkg.stat().st_size}
+    if rpms:                   # Rocky Linux / EPEL updates hosts install with dnf (build/rpmupdates.py)
+        m["rpms"] = rpms
     if iso:                    # the newest installer ISO (web site Download ISO); may be older than the update
         m["iso"] = iso
     return m
@@ -93,9 +96,10 @@ def last_iso(path: Path) -> Optional[dict]:
     return iso if isinstance(iso, dict) and isinstance(iso.get("file"), str) else None
 
 
-def write(path: Path, pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None) -> Path:
+def write(path: Path, pkg: Optional[Path] = None, reboot: bool = False, iso: Optional[dict] = None,
+          rpms: Optional[list] = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest(pkg, reboot, iso), indent=2) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(json.dumps(manifest(pkg, reboot, iso, rpms), indent=2) + "\n", encoding="utf-8", newline="\n")
     return path
 
 

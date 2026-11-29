@@ -32,6 +32,8 @@ ALLOWED = {
     "/usr/bin/qemu-img", "/usr/bin/rpm", "/usr/sbin/sestatus",
     # LSX-VE update (lsxve.host.updater): the release's own install-lsxve.sh, restart of the services
     "/usr/bin/bash", "/usr/bin/systemd-run",
+    # Rocky Linux / EPEL package updates of a release (lsxve.host.rpms): only "dnf upgrade <names>"
+    "/usr/bin/dnf",
 }
 # commands that may be started on a terminal (interactive container console)
 TTY_ALLOWED = {("/usr/bin/setsid", "--ctty", "--wait", "/usr/bin/lxc-console")}

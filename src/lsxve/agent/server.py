@@ -24,7 +24,7 @@ from .. import __version__
 from ..common import config, log, proc
 from ..common.validate import ValidationError
 from ..ct import lxc
-from ..host import hostcfg, mgmtbridge, ops, updater, vmio, vswitch
+from ..host import hostcfg, mgmtbridge, ops, rpms, updater, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
 
@@ -79,6 +79,8 @@ OPS = {
     "host.update_prepare": updater.prepare,
     "host.update_install": updater.install,
     "host.update_finish": updater.finish,
+    "host.rpm_status": rpms.status,
+    "host.rpm_upgrade": rpms.upgrade,
     "ct.status": lxc.status,
     "ct.list": lxc.list_containers,
     "ct.get": lxc.get,
@@ -97,9 +99,10 @@ OPS = {
 FD_OPS = {"ct.console": lxc.open_console}
 READ_ONLY = {"ping", "network.bridge_status", "ct.status", "ct.list", "ct.get", "ct.images", "ct.snapshots",
              "vmio.read_ovf", "vmio.image_info", "host.get_syslog", "host.get_snmp", "host.get_power_policy",
-             "host.get_lockdown", "host.support_info"}
+             "host.get_lockdown", "host.support_info", "host.rpm_status"}
 # long-running file work on unique (O_EXCL) paths: logged, but not serialised behind host changes
-CONCURRENT = {"vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle"}
+CONCURRENT = {"vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle",
+              "host.rpm_upgrade"}   # dnf has its own lock; a long download must not block every other host operation
 # container operations run concurrently with each other (per-container work, possibly long downloads),
 # but never two at once for the same container
 _ct_locks: dict = {}

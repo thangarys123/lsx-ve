@@ -24,6 +24,7 @@ REQUIRED: Dict[str, str] = {
     "gzip": ".tar.gz import", "bzip2": ".tar.bz2 import", "zstd": ".tar.zst import",
     "wget": "lxc-download template",
     "bash": "update install (install-lsxve.sh of the new release)",
+    "dnf": "Rocky Linux / EPEL package updates of a release (Manage > Update)",
     "systemd-run": "restart of the management services after an update",
     "getopt": "lxc-download template",
     "mktemp": "lxc-download template",

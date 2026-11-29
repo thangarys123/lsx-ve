@@ -69,15 +69,15 @@ function SyncGlyph({ badge, spinning }: { badge?: Badge; spinning?: boolean }) {
 }
 
 /* Phase of an update task, shown like a desktop OS update ("Downloading - 37%", "Installing - 45%").
-   The task's overall progress is set by update_install in api/routes_host.py: 0-60 downloading,
-   60-100 installing (verify 62, install 72, restart 94). */
+   The task's overall progress is set by update_install in api/routes_host.py: 0-35 downloading LSX-VE,
+   35-94 installing (verify 37, Rocky Linux packages with dnf 40, LSX-VE 75), 94-100 restarting. */
 function updatePhase(t: Task | null, restarting: boolean): { label: string; pct: number | null } {
   if (restarting) return { label: "Restarting services", pct: null };
   if (!t || t.state === "queued") return { label: "Pending download", pct: null };
   const p = Math.max(0, Math.min(100, t.progress));
-  if (p < 60) return { label: "Downloading", pct: Math.round((p / 60) * 100) };
-  if (p >= 94) return { label: "Restarting services", pct: null };
-  return { label: "Installing", pct: Math.round(((p - 60) / 40) * 100) };
+  if (p < 35) return { label: "Downloading", pct: Math.round((p / 35) * 100) };
+  if (p >= 94) return { label: p >= 100 ? "Installed" : "Restarting services", pct: null };
+  return { label: "Installing", pct: Math.round(((p - 35) / 59) * 100) };
 }
 
 function UpdateTab() {
@@ -90,6 +90,8 @@ function UpdateTab() {
   const [restarting, setRestarting] = useState<string | null>(null);
   const [askReboot, setAskReboot] = useState(false);
   const [rebooting, setRebooting] = useState(false);
+  // what the running install covers (the status changes while it runs)
+  const [plan, setPlan] = useState<{ lsx: boolean; rpm: number; kernel: string | null } | null>(null);
 
   // an install started earlier (or from another browser) is picked up when the page opens
   useEffect(() => {
@@ -118,7 +120,9 @@ function UpdateTab() {
 
   // after a successful install the API restarts: wait for the new release to answer, then reload the console
   useEffect(() => {
-    if (task?.state === "success" && restarting === null) setRestarting(task.result?.version ?? data?.latest?.version ?? "");
+    if (task?.state !== "success" || restarting !== null) return;
+    if (task.result?.services_restart === false) { setTaskId(null); setPolled(null); setPlan(null); reload(); return; }
+    setRestarting(task.result?.version ?? data?.latest?.version ?? "");
   }, [task?.state]);
   useEffect(() => {
     if (restarting === null) return;
@@ -147,6 +151,7 @@ function UpdateTab() {
   const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
   // no confirmation: the button itself is the decision (the host keeps a copy and VMs keep running)
   const install = async () => {
+    setPlan({ lsx: !!data.lsxve_available && !!data.latest?.package, rpm: data.rpm_updates?.count ?? 0, kernel: data.rpm_updates?.kernel ?? null });
     const t = await run(() => api.post<Task>("/api/v1/host/update/install"));
     if (t?.id) { setPolled(t); setTaskId(t.id); }
   };
@@ -155,6 +160,11 @@ function UpdateTab() {
   const target = restarting || data.latest?.version || "";
   const phase = updatePhase(task, restarting !== null);
   const phaseText = phase.pct === null ? phase.label : `${phase.label} - ${phase.pct}%`;
+  const showLsx = plan ? plan.lsx : !!data.lsxve_available;
+  const rpmCount = plan ? plan.rpm : data.rpm_updates?.count ?? 0;
+  const kernel = plan ? plan.kernel : data.rpm_updates?.kernel ?? null;
+  const rockyActive = !!task?.message?.startsWith("Installing Rocky");
+  const what = [showLsx ? `LSX-VE ${target}` : null, rpmCount ? `${rpmCount} Rocky Linux update${rpmCount === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ");
 
   let badge: Badge = "off";
   let title = "Updates switched off";
@@ -191,7 +201,7 @@ function UpdateTab() {
             <><h2>{restarting !== null ? "Restarting to finish the update" : "Updates are being installed"}</h2>
               <div className="wu-sub">{restarting !== null
                 ? `LSX-VE ${target} is installed. The console reloads when the host answers again; virtual machines and containers keep running.`
-                : `LSX-VE ${target} · ${phaseText} · keep this page open or come back later, the host finishes on its own`}</div></>
+                : `${what} · ${phaseText} · keep this page open or come back later, the host finishes on its own`}</div></>
           ) : busy ? (
             <div className="wu-checking"><h2>Checking for updates…</h2><div className="wu-bar"><i /></div></div>
           ) : (
@@ -234,41 +244,55 @@ function UpdateTab() {
 
       {data.enabled && ((data.available && data.latest) || updating) && !busy && !rebooting && (
         <div className="wu-card wu-avail">
-          <div className="wu-avail-h">
+          <div className="wu-avail-h wu-avail-hb">
             <div><b>{updating ? "Installing updates" : "Available updates"}</b>
-              <div className="wu-sub">{data.installable || updating ? "Downloaded from GitHub, verified (SHA-256) and installed by the host. Virtual machines and containers keep running."
+              <div className="wu-sub">{data.installable || updating ? "LSX-VE comes from GitHub, Rocky Linux packages from the Rocky Linux and EPEL repositories (signed); both are verified before they are installed. Virtual machines and containers keep running."
                 : "This release has no update package; install it from the ISO."}</div></div>
+            {!updating && data.installable && (
+              <button className="wu-btn" disabled={working || !allowed} onClick={install}
+                title={!allowed ? "Requires the host configuration permission" : undefined}>
+                Download and install
+              </button>
+            )}
           </div>
-          <div className="wu-avail-row">
-            <span className="wu-item">
-              <Icon name="refresh" size={18} />
-              <span>LSX-VE {target} (build <span className="mono">{data.latest?.build ?? task?.result?.build ?? ""}</span>)
-                {data.latest?.released ? ` — released ${data.latest.released}` : ""}
-                {data.latest?.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}
-                {updating && task?.message && <div className="wu-sub">{task.message}</div>}</span>
-            </span>
-            {updating ? (
-              <span className="wu-progress" role="status" aria-live="polite">
+          {showLsx && (
+            <div className="wu-avail-row">
+              <span className="wu-item">
+                <Icon name="refresh" size={18} />
+                <span>LSX-VE {target} (build <span className="mono">{data.latest?.build ?? task?.result?.build ?? ""}</span>)
+                  {data.latest?.released ? ` — released ${data.latest.released}` : ""}
+                  {data.latest?.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}
+                  {updating && !rockyActive && task?.message && <div className="wu-sub">{task.message}</div>}
+                  {!updating && (data.latest?.notes || data.latest?.url) && <span className="wu-links wu-sub">
+                    {data.latest?.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
+                    {data.latest?.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
+                  </span>}</span>
+              </span>
+              {updating && (rockyActive ? <span className="wu-pending">Pending install</span> : <span className="wu-progress" role="status" aria-live="polite">
                 <span className="wu-progress-label">{phaseText}</span>
                 <span className={cls("wu-bar", phase.pct !== null && "determinate")}>
                   <i style={phase.pct !== null ? { width: `${Math.max(2, phase.pct)}%` } : undefined} />
                 </span>
+              </span>)}
+            </div>
+          )}
+          {rpmCount > 0 && (
+            <div className="wu-avail-row">
+              <span className="wu-item">
+                <Icon name="storage" size={18} />
+                <span>Rocky Linux updates: {rpmCount} package{rpmCount === 1 ? "" : "s"}{kernel ? <> · Linux kernel <span className="mono">{kernel}</span></> : null}
+                  <div className="wu-sub">{updating && rockyActive && task?.message ? task.message
+                    : (data.rpm_updates?.pending ?? []).slice(0, 8).map((p) => p.name).join(", ") + ((data.rpm_updates?.pending?.length ?? 0) > 8 ? `, +${(data.rpm_updates?.pending?.length ?? 0) - 8} more` : "")}
+                    {kernel && !updating ? " · the new kernel runs after a restart, which you start" : ""}</div></span>
               </span>
-            ) : (
-              <>
-                <span className="wu-links">
-                  {data.latest?.notes && <a href={data.latest.notes} target="_blank" rel="noreferrer noopener">Release notes</a>}
-                  {data.latest?.url && <a href={data.latest.url} target="_blank" rel="noreferrer noopener">GitHub</a>}
+              {updating && (rockyActive ? <span className="wu-progress" role="status" aria-live="polite">
+                <span className="wu-progress-label">{phaseText}</span>
+                <span className={cls("wu-bar", phase.pct !== null && "determinate")}>
+                  <i style={phase.pct !== null ? { width: `${Math.max(2, phase.pct)}%` } : undefined} />
                 </span>
-                {data.installable && (
-                  <button className="wu-btn" disabled={working || !allowed} onClick={install}
-                    title={!allowed ? "Requires the host configuration permission" : undefined}>
-                    Download and install
-                  </button>
-                )}
-              </>
-            )}
-          </div>
+              </span> : <span className="wu-pending">{(task?.progress ?? 0) >= 75 || restarting !== null ? "Installed" : "Pending install"}</span>)}
+            </div>
+          )}
         </div>
       )}
 

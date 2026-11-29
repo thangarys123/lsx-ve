@@ -55,6 +55,7 @@ DEFAULTS = {
     "network_rollback_seconds": 90,
     "management_bridge": "br0",          # bridge VMs/containers share with the management NIC ("" = off)
     "trusted_origins": [],
+    "update_url": "",                     # https://<LSX-VE web site>/update/latest.json; "" = no update check
     "console_blank_minutes": -1,          # DCUI screen + backlight off after N idle minutes; -1 = 10 on laptops, 0 = never
 }
 

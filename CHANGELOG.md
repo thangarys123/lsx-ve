@@ -26,6 +26,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   without firmware in Rocky Linux only logged errors at every boot.
 
 ### Changed
+- **The update check can be switched on (1.0.3).** Its address is `update_url` in
+  `/etc/lsxve/lsxve.conf` (`https://<LSX-VE web site>/update/latest.json`, HTTPS only); when set,
+  `lsxve-api` checks once a day and *Check for updates* checks at once. `build/manifest.py` writes
+  the manifest (`--web ../lsx-ve-web` for the web site; every ISO build also writes
+  `dist/latest.json`). The web site publishes it and shows the latest release in its footer.
 - **Version and build in the top bar.** The *Live* indicator is replaced by the LSX-VE version
   and build stamp (`YYYYMMDD-HHMM`); only a lost live connection is still shown (*Reconnecting*).
   Every ISO build and every change raises the patch version and the build stamp

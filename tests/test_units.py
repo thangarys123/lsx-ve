@@ -694,6 +694,32 @@ class VersionAndUpdate(unittest.TestCase):
         with self.assertRaises(update.UpdateError):
             update.check()
 
+    def test_check_with_configured_url(self):
+        import tempfile
+        from lsxve.host import update
+        sys.path.insert(0, str(ROOT / "build"))
+        import manifest
+        m = manifest.manifest()
+        self.assertEqual(update.parse_manifest(m)["version"], m["version"])   # build output is accepted
+        newer = dict(m, version="99.0.0")
+        saved = (update.config.load, update._fetch, update.CACHE_FILE)
+        tmp = tempfile.TemporaryDirectory()
+        try:
+            update.config.load = lambda: {"update_url": "https://lsx-ve.example/update/latest.json"}
+            update._fetch = lambda url: newer
+            update.CACHE_FILE = Path(tmp.name) / "update-check.json"
+            self.assertTrue(update.enabled())
+            self.assertTrue(update.due())
+            st = update.check()
+            self.assertTrue(st["available"])
+            self.assertEqual(st["latest"]["version"], "99.0.0")
+            self.assertFalse(update.due())                      # checked just now: next one in a day
+            update.config.load = lambda: {"update_url": "http://insecure.example/x.json"}
+            self.assertFalse(update.enabled())                  # https only
+        finally:
+            update.config.load, update._fetch, update.CACHE_FILE = saved
+            tmp.cleanup()
+
     def test_manifest_and_compare(self):
         from lsxve.host import update
         m = update.parse_manifest({"product": "LSX-VE", "version": "1.2.3", "build": "20261205-0930",

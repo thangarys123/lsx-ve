@@ -115,6 +115,21 @@ async def alarm_loop(ctx: Ctx) -> None:
         await asyncio.sleep(30)
 
 
+async def update_loop(ctx: Ctx) -> None:
+    """Ask the LSX-VE web site for a newer release once a day (only when update_url is set)."""
+    from ..host import update
+    await asyncio.sleep(300)
+    while True:
+        try:
+            if update.due():
+                st = await ctx.run(update.check)
+                if st.get("available") and st.get("latest"):
+                    LOG.info("LSX-VE %s (build %s) is available", st["latest"]["version"], st["latest"]["build"])
+        except Exception:  # pragma: no cover
+            LOG.exception("update check failed")
+        await asyncio.sleep(3600)
+
+
 async def housekeeping(ctx: Ctx) -> None:
     last_prune = 0.0
     while True:
@@ -227,7 +242,8 @@ async def amain() -> None:
              cfg["https_port"])
     ctx.bus.event("info", "host", f"{PRODUCT} management services started")
     bg = [asyncio.ensure_future(metrics_loop(ctx)), asyncio.ensure_future(housekeeping(ctx)),
-          asyncio.ensure_future(hypervisor_init(ctx)), asyncio.ensure_future(alarm_loop(ctx))]
+          asyncio.ensure_future(hypervisor_init(ctx)), asyncio.ensure_future(alarm_loop(ctx)),
+          asyncio.ensure_future(update_loop(ctx))]
 
     stop = asyncio.Event()
     for sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):

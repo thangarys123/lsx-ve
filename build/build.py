@@ -39,6 +39,7 @@ sys.path.insert(0, str(HERE))
 import fatimg  # noqa: E402
 import guesttools  # noqa: E402
 import bump  # noqa: E402
+import manifest  # noqa: E402
 import repotool  # noqa: E402
 
 try:
@@ -560,6 +561,7 @@ def main() -> None:
     product_img()
     treeinfo()
     master(Path(a.output) / f"LSX-VE-{VERSION}-x86_64.iso")
+    log(f"update manifest: {manifest.write(Path(a.output) / 'latest.json')} (publish as update/latest.json on the web site)")
 
 
 if __name__ == "__main__":

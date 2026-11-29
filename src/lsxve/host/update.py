@@ -1,11 +1,14 @@
-"""Update check against the LSX-VE web site — PREPARED, NOT ACTIVE YET.
+"""Update check against the LSX-VE web site.
 
 The check reads a small JSON manifest over HTTPS (certificate verified) and compares it with the
 running version and build. It only *reports* a newer release; it never downloads or installs
-anything. While UPDATE_URL is empty the check is switched off: status() says so and check() makes
-no network request, so the web UI shows the update card as "not available yet".
+anything. The address is "update_url" in /etc/lsxve/lsxve.conf (falling back to UPDATE_URL). While
+both are empty the check is switched off: status() says so and check() makes no network request,
+so the web UI shows the update card as "not available yet". When it is on, lsxve-api checks once a
+day (update_loop in api/app.py) and *Check for updates* checks at once.
 
-Manifest format (served by the LSX-VE web site, e.g. https://<site>/update/latest.json):
+The manifest is written by build/manifest.py (every ISO build puts one into dist/) and published
+by the LSX-VE web site as update/latest.json:
 
     {"product": "LSX-VE", "version": "1.0.4", "build": "20261205-0930",
      "released": "2026-12-05", "url": "https://<site>/download", "notes": "https://<site>/changelog"}
@@ -22,7 +25,7 @@ from typing import Optional, Tuple
 from .. import PRODUCT, __build__, __version__
 from ..common import config
 
-# Empty = the update check is not active. Set to the HTTPS address of the manifest to enable it.
+# Built-in default address of the manifest; "" = none (the check is off unless lsxve.conf sets update_url)
 UPDATE_URL = ""
 CACHE_FILE = config.STATE_DIR / "update-check.json"
 TIMEOUT = 10
@@ -30,15 +33,21 @@ MAX_BYTES = 64 * 1024
 
 RE_VERSION = re.compile(r"^\d{1,4}\.\d{1,4}\.\d{1,6}$")
 RE_BUILD = re.compile(r"^\d{8}-\d{4}$")
-RE_HTTPS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[A-Za-z0-9._~%/?=&+-]*)?$")
+RE_HTTPS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(:\d{1,5})?(/[A-Za-z0-9._~%/?=&+#-]*)?$")
+CHECK_EVERY = 24 * 3600
 
 
 class UpdateError(Exception):
     pass
 
 
+def url() -> str:
+    u = config.load().get("update_url") or UPDATE_URL
+    return u if isinstance(u, str) and RE_HTTPS.match(u) else ""
+
+
 def enabled() -> bool:
-    return bool(UPDATE_URL)
+    return bool(url())
 
 
 def _key(version: str, build: str) -> Tuple[Tuple[int, ...], str]:
@@ -93,7 +102,7 @@ def _read_cache() -> dict:
 def status() -> dict:
     """What the web UI shows: the running version and the result of the last check."""
     st = {"product": PRODUCT, "version": __version__, "build": __build__, "enabled": enabled(),
-          "checked": None, "latest": None, "available": False, "error": None}
+          "checked": None, "latest": None, "available": False, "error": None, "source": url() or None}
     if not enabled():
         st["message"] = "The automatic update check is not available yet."
         return st
@@ -111,7 +120,7 @@ def check(now: Optional[float] = None) -> dict:
         raise UpdateError("The automatic update check is not available yet.")
     entry: dict = {"checked": now or time.time(), "latest": None, "error": None}
     try:
-        entry["latest"] = parse_manifest(_fetch(UPDATE_URL))
+        entry["latest"] = parse_manifest(_fetch(url()))
     except (UpdateError, OSError, ValueError) as e:
         entry["error"] = str(e)[:300]
     try:
@@ -119,3 +128,11 @@ def check(now: Optional[float] = None) -> dict:
     except OSError:
         pass
     return status()
+
+
+def due(now: Optional[float] = None) -> bool:
+    """True when the daily automatic check should run now."""
+    if not enabled():
+        return False
+    last = _read_cache().get("checked")
+    return not isinstance(last, (int, float)) or (now or time.time()) - last >= CHECK_EVERY

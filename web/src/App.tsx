@@ -298,7 +298,7 @@ function dragSize(e: React.PointerEvent, axis: "x" | "y", start: number, min: nu
 export interface UpdateStatus {
   version: string; build: string; enabled: boolean; checked: number | null; available: boolean;
   latest: { version: string; build: string; released?: string | null; url?: string | null; notes?: string | null } | null;
-  error: string | null; message?: string;
+  error: string | null; message?: string; source?: string | null;
 }
 function useUpdateStatus(allowed: boolean): UpdateStatus | null {
   const [st, setSt] = useState<UpdateStatus | null>(null);

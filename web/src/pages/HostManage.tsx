@@ -126,8 +126,8 @@ function UpdateTab() {
       <div className="wu-card wu-row">
         <Icon name="globe" size={20} />
         <div className="wu-text"><b>Update source</b>
-          <div className="wu-sub">{data.enabled ? "The LSX-VE web site (HTTPS, certificate verified)." :
-            "Not configured yet. When it is, LSX-VE asks the LSX-VE web site for the latest release and shows it here and next to the version in the top bar."}</div></div>
+          <div className="wu-sub">{data.enabled ? <>The LSX-VE web site, checked once a day (HTTPS, certificate verified): <span className="mono">{data.source}</span></> :
+            <>Not configured. Set <span className="mono">"update_url": "https://&lt;LSX-VE web site&gt;/update/latest.json"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span> and restart lsxve-api; LSX-VE then checks once a day and shows a new release here and next to the version in the top bar.</>}</div></div>
         <span className={cls("badge", data.enabled ? "green" : "")}>{data.enabled ? "On" : "Off"}</span>
       </div>
       <div className="wu-card wu-row">

@@ -30,7 +30,12 @@ Output: `dist/LSX-VE-<version>-x86_64.iso` and a `.sha256` file.
 `__build__` (`YYYYMMDD-HHMM`). Every ISO build raises the patch number and sets the build stamp to
 the current time (`build/bump.py`; pass `--no-bump` to rebuild the same release), and every change
 to the product is committed with a bump as well (`python build/bump.py`, or `--minor` / `--major`).
-The web console shows both in the top bar and in *Manage > Update*. Re-running is incremental:
+The web console shows both in the top bar and in *Manage > Update*.
+
+**Update manifest.** Every ISO build also writes `dist/latest.json` (`build/manifest.py`). Publish
+it on the LSX-VE web site as `update/latest.json` (`python build/manifest.py --web ../lsx-ve-web`).
+Hosts with `"update_url": "https://<site>/update/latest.json"` in `/etc/lsxve/lsxve.conf` check it
+once a day and show *Update x.y.z* when it names a newer release. Re-running is incremental:
 the extraction is cached by source size and mtime, and RPMs are cached by checksum.
 
 Files and settings you will most often change:

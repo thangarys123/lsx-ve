@@ -34,8 +34,9 @@ The web console shows both in the top bar and in *Manage > Update*.
 
 **Update manifest.** Every ISO build also writes `dist/latest.json` (`build/manifest.py`). Publish
 it on the LSX-VE web site as `update/latest.json` (`python build/manifest.py --web ../lsx-ve-web`).
-Hosts with `"update_url": "https://<site>/update/latest.json"` in `/etc/lsxve/lsxve.conf` check it
-once a day and show *Update x.y.z* when it names a newer release. Re-running is incremental:
+Hosts check `https://lsxve.foghost-liberec.eu/update/latest.json` once a day (`update_url` in
+`/etc/lsxve/lsxve.conf` overrides it, `"off"` disables it) and show *Update x.y.z* when it names a
+newer release. Re-running is incremental:
 the extraction is cached by source size and mtime, and RPMs are cached by checksum.
 
 Files and settings you will most often change:

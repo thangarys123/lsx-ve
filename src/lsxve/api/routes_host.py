@@ -64,7 +64,7 @@ def register(ctx: Ctx) -> None:
     @handler
     async def update_check(req: Request) -> Response:
         if not update.enabled():
-            raise HTTPError(409, "The automatic update check is not available yet.")
+            raise HTTPError(409, 'The automatic update check is switched off on this host ("update_url": "off").')
         st = await ctx.run(update.check)
         ctx.audit(req, "host.update.check", (st.get("latest") or {}).get("version", ""),
                   "failure" if st.get("error") else "success")

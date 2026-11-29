@@ -26,6 +26,9 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   without firmware in Rocky Linux only logged errors at every boot.
 
 ### Changed
+- **The update check is on by default (1.0.4).** LSX-VE asks
+  `https://lsxve.foghost-liberec.eu/update/latest.json` once a day; `"update_url"` in
+  `/etc/lsxve/lsxve.conf` sets another address, `"update_url": "off"` switches the check off.
 - **The update check can be switched on (1.0.3).** Its address is `update_url` in
   `/etc/lsxve/lsxve.conf` (`https://<LSX-VE web site>/update/latest.json`, HTTPS only); when set,
   `lsxve-api` checks once a day and *Check for updates* checks at once. `build/manifest.py` writes

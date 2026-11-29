@@ -687,12 +687,20 @@ class VersionAndUpdate(unittest.TestCase):
 
     def test_update_disabled(self):
         from lsxve.host import update
-        self.assertEqual(update.UPDATE_URL, "")      # not active yet: no network request at all
-        st = update.status()
-        self.assertFalse(st["enabled"])
-        self.assertFalse(st["available"])
-        with self.assertRaises(update.UpdateError):
-            update.check()
+        self.assertEqual(update.UPDATE_URL, "https://lsxve.foghost-liberec.eu/update/latest.json")
+        saved = update.config.load
+        try:
+            update.config.load = lambda: {"update_url": ""}
+            self.assertEqual(update.url(), update.UPDATE_URL)     # default: the LSX-VE web site
+            update.config.load = lambda: {"update_url": "off"}   # switched off: no network request at all
+            st = update.status()
+            self.assertFalse(st["enabled"])
+            self.assertFalse(st["available"])
+            self.assertFalse(update.due())
+            with self.assertRaises(update.UpdateError):
+                update.check()
+        finally:
+            update.config.load = saved
 
     def test_check_with_configured_url(self):
         import tempfile

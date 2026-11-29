@@ -75,8 +75,8 @@ function UpdateTab() {
   const last = data.checked ? `Last checked: ${ts(data.checked)} (${ago(data.checked)})` : "Not checked yet";
 
   let badge: "ok" | "new" | "off" | "err" = "off";
-  let title = "Update check not available yet";
-  let sub = "This release cannot look for updates on its own yet.";
+  let title = "Update check switched off";
+  let sub = "This host does not look for new LSX-VE releases.";
   if (data.enabled) {
     if (data.available && data.latest) { badge = "new"; title = "An update is available"; sub = last; }
     else if (data.error) { badge = "err"; title = "The last update check failed"; sub = `${last} — ${data.error}`; }
@@ -96,7 +96,7 @@ function UpdateTab() {
           )}
         </div>
         <button className="wu-btn" disabled={!data.enabled || busy || !allowed} onClick={check}
-          title={!data.enabled ? "The automatic update check is not available yet" : !allowed ? "Requires the host configuration permission" : undefined}>
+          title={!data.enabled ? "The update check is switched off on this host" : !allowed ? "Requires the host configuration permission" : undefined}>
           Check for updates
         </button>
       </div>
@@ -127,7 +127,7 @@ function UpdateTab() {
         <Icon name="globe" size={20} />
         <div className="wu-text"><b>Update source</b>
           <div className="wu-sub">{data.enabled ? <>The LSX-VE web site, checked once a day (HTTPS, certificate verified): <span className="mono">{data.source}</span></> :
-            <>Not configured. Set <span className="mono">"update_url": "https://&lt;LSX-VE web site&gt;/update/latest.json"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span> and restart lsxve-api; LSX-VE then checks once a day and shows a new release here and next to the version in the top bar.</>}</div></div>
+            <>Switched off (<span className="mono">"update_url": "off"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span>). Remove that line and restart lsxve-api to check the LSX-VE web site once a day again.</>}</div></div>
         <span className={cls("badge", data.enabled ? "green" : "")}>{data.enabled ? "On" : "Off"}</span>
       </div>
       <div className="wu-card wu-row">

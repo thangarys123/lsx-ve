@@ -2,9 +2,9 @@
 
 The check reads a small JSON manifest over HTTPS (certificate verified) and compares it with the
 running version and build. It only *reports* a newer release; it never downloads or installs
-anything. The address is "update_url" in /etc/lsxve/lsxve.conf (falling back to UPDATE_URL). While
-both are empty the check is switched off: status() says so and check() makes no network request,
-so the web UI shows the update card as "not available yet". When it is on, lsxve-api checks once a
+anything. The address is UPDATE_URL (the LSX-VE web site); "update_url" in /etc/lsxve/lsxve.conf
+overrides it, and "update_url": "off" switches the check off. While it is off the check is switched off: status() says so and check() makes no network request,
+so the web UI shows the update card as switched off. When it is on, lsxve-api checks once a
 day (update_loop in api/app.py) and *Check for updates* checks at once.
 
 The manifest is written by build/manifest.py (every ISO build puts one into dist/) and published
@@ -25,8 +25,8 @@ from typing import Optional, Tuple
 from .. import PRODUCT, __build__, __version__
 from ..common import config
 
-# Built-in default address of the manifest; "" = none (the check is off unless lsxve.conf sets update_url)
-UPDATE_URL = ""
+# Default address of the manifest on the LSX-VE web site ("update_url" in lsxve.conf overrides it; "off" disables)
+UPDATE_URL = "https://lsxve.foghost-liberec.eu/update/latest.json"
 CACHE_FILE = config.STATE_DIR / "update-check.json"
 TIMEOUT = 10
 MAX_BYTES = 64 * 1024
@@ -43,6 +43,8 @@ class UpdateError(Exception):
 
 def url() -> str:
     u = config.load().get("update_url") or UPDATE_URL
+    if u == "off":
+        return ""
     return u if isinstance(u, str) and RE_HTTPS.match(u) else ""
 
 
@@ -104,7 +106,7 @@ def status() -> dict:
     st = {"product": PRODUCT, "version": __version__, "build": __build__, "enabled": enabled(),
           "checked": None, "latest": None, "available": False, "error": None, "source": url() or None}
     if not enabled():
-        st["message"] = "The automatic update check is not available yet."
+        st["message"] = 'The automatic update check is switched off on this host ("update_url": "off").'
         return st
     c = _read_cache()
     latest = c.get("latest") if isinstance(c.get("latest"), dict) else None
@@ -117,7 +119,7 @@ def status() -> dict:
 def check(now: Optional[float] = None) -> dict:
     """Ask the web site for the latest release (only when enabled) and remember the answer."""
     if not enabled():
-        raise UpdateError("The automatic update check is not available yet.")
+        raise UpdateError('The automatic update check is switched off on this host ("update_url": "off").')
     entry: dict = {"checked": now or time.time(), "latest": None, "error": None}
     try:
         entry["latest"] = parse_manifest(_fetch(url()))

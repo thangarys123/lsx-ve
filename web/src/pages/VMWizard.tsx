@@ -19,6 +19,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
     api.get<any[]>("/api/v1/storage/isos").catch(() => []),
     api.get<any[]>("/api/v1/network/virtual").catch(() => []),
     api.get("/api/v1/network/host").catch(() => ({ nics: [] })),
+    api.get<any>("/api/v1/host-devices").then((d) => d.optical ?? []).catch(() => []),
   ]));
   const [step, setStep] = useState(0);
   const [name, setName] = useState(initialDisk?.name ?? "");
@@ -43,7 +44,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
   const [err, setErr] = useState<string | null>(null);
   const { run, busy } = useAction();
 
-  const [hv, pools, isos, vnets, hostnet] = ctx.data ?? [null, [], [], [], { nics: [] }];
+  const [hv, pools, isos, vnets, hostnet, optical] = ctx.data ?? [null, [], [], [], { nics: [] }, []];
   const dsList = useMemo(() => (pools as any[]).filter((p) => p.active && !p.is_iso_library), [pools]);
   const bridges = useMemo(() => (hostnet.nics ?? []).filter((n: any) => n.kind === "bridge" && !n.name.startsWith("virbr")), [hostnet]);
 
@@ -237,16 +238,21 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
           {step === 3 && (
             <div className="form">
               <h3>Installation media</h3>
-              <Field label="CD/DVD drive" help={isos.length === 0 ? "The ISO library is empty — upload images under Storage → ISO library." : "Images from the ISO library"}>
+              <Field label="CD/DVD drive" help={iso.startsWith("host:") ? "The physical CD/DVD drive of the host: the VM reads the disc that is in it." : isos.length === 0 ? "The ISO library is empty — upload images under Storage → ISO library, or use a host CD/DVD drive." : "Images from the ISO library, or a physical CD/DVD drive of the host"}>
                 <select value={iso} onChange={(e) => setIso(e.target.value)}>
                   <option value="">Empty drive</option>
-                  {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name} ({bytes(x.capacity)})</option>)}
+                  <optgroup label="Datastore ISO file">
+                    {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name} ({bytes(x.capacity)})</option>)}
+                  </optgroup>
+                  {optical.length > 0 && <optgroup label="Host CD/DVD drive">
+                    {optical.map((d: any) => <option key={d.id} value={d.id} disabled={d.used_by.length > 0}>/dev/{d.name} {[d.vendor, d.model].filter(Boolean).join(" ")}{d.media ? "" : " (no disc)"}{d.used_by.length ? ` — used by ${d.used_by.join(", ")}` : ""}</option>)}
+                  </optgroup>}
                 </select>
               </Field>
               {iso && (
                 <label className="check" title="Detected when the guest, after running for a few minutes, restarts or shuts down by itself, or its QEMU guest agent connects">
                   <input type="checkbox" checked={autoEject} onChange={(e) => setAutoEject(e.target.checked)} />
-                  Eject the ISO and boot from the hard disk once the guest OS is installed
+                  Eject the {iso.startsWith("host:") ? "disc" : "ISO"} and boot from the hard disk once the guest OS is installed
                 </label>
               )}
               <h3 style={{ marginTop: 8 }}>Network adapters</h3>
@@ -310,7 +316,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                 <div>CPU / memory</div><div>{vcpus} vCPU · {mib(memMiB)}</div>
                 <div>Disks</div><div>{disks.length === 0 ? "none" : disks.map((d, i) => <div key={i}>{d.existing ? `existing ${d.existing}` : `${d.size_gib} GiB ${d.provisioning}`} on {d.datastore} ({d.bus})</div>)}</div>
                 <div>New storage</div><div>{totalNew} GiB {disks.some((d) => d.provisioning === "thin") ? "(thin — allocated on demand)" : ""}</div>
-                <div>CD/DVD</div><div>{iso || "empty"}{iso && autoEject ? " — ejected after the installation, then boots from the hard disk" : ""}</div>
+                <div>CD/DVD</div><div>{iso.startsWith("host:") ? `Host drive /dev/${iso.slice(5)}` : iso || "empty"}{iso && autoEject ? " — ejected after the installation, then boots from the hard disk" : ""}</div>
                 <div>Network</div><div>{nics.length === 0 ? "none" : nics.map((n, i) => <div key={i}>{n.source} ({n.model})</div>)}</div>
                 <div>Firmware</div><div>{firmware.toUpperCase()}{firmware === "uefi" && secureBoot ? " with Secure Boot" : ""}{tpm ? " · vTPM 2.0" : ""}</div>
                 <div>Boot order</div><div>{boot.map((b) => BOOT_LABEL[b]).join(" → ")}</div>

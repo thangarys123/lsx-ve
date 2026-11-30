@@ -306,6 +306,47 @@ def management_addresses() -> dict:
     return out
 
 
+VFIO_OK_DRIVERS = ("", "vfio-pci", "pci-stub", "pcieport")
+
+
+def iommu_peers(addr: str) -> List[dict]:
+    """The other endpoint devices in the IOMMU group of a PCI device (bridges left out). A VM can only
+    take a device when every peer goes to the same VM or is not bound to a host driver; for a graphics
+    card these are its HDMI / DP audio function and, on newer cards, a USB-C controller."""
+    grp = Path("/sys/bus/pci/devices") / addr / "iommu_group" / "devices"
+    out = []
+    try:
+        names = sorted(os.listdir(grp))
+    except OSError:
+        return out
+    for n in names:
+        if n == addr:
+            continue
+        d = Path("/sys/bus/pci/devices") / n
+        cls = _read(str(d / "class"))
+        if cls.startswith("0x06"):
+            continue
+        drv = os.path.basename(os.readlink(d / "driver")) if (d / "driver").exists() else ""
+        out.append({"address": n, "class": cls, "driver": drv})
+    return out
+
+
+def optical_drives() -> List[dict]:
+    """Physical CD/DVD/Blu-ray drives of the host (/dev/srN) with vendor, model and whether a disc is in."""
+    out = []
+    root = Path("/sys/block")
+    if not root.is_dir():
+        return out
+    for b in sorted(root.iterdir()):
+        if not b.name.startswith("sr") or not b.name[2:].isdigit():
+            continue
+        size = _read(str(b / "size"), "0")
+        out.append({"name": b.name, "path": f"/dev/{b.name}",
+                    "vendor": _read(str(b / "device" / "vendor")), "model": _read(str(b / "device" / "model")),
+                    "media": (int(size) if size.isdigit() else 0) > 0})
+    return out
+
+
 def pci_passthrough_blocker(addr: str) -> Optional[str]:
     """Why a PCI device must not be given to a VM (None = can be passed through).
 

@@ -76,11 +76,16 @@ def build_disk(path: str, block: bool, fmt: str, target: str, bus: str, boot: Op
     return d
 
 
+def _cd_source(path: str) -> ET.Element:
+    """An ISO file, or a physical drive of the host (/dev/srN, passed through as a block device)."""
+    return ET.Element("source", {"dev": path} if path.startswith("/dev/") else {"file": path})
+
+
 def build_cdrom(path: Optional[str], target: str, boot: Optional[int] = None, bus: str = "sata") -> ET.Element:
-    d = ET.Element("disk", {"type": "file", "device": "cdrom"})
+    d = ET.Element("disk", {"type": "block" if path and path.startswith("/dev/") else "file", "device": "cdrom"})
     _sub(d, "driver", name="qemu", type="raw")
     if path:
-        _sub(d, "source", file=path)
+        d.append(_cd_source(path))
     _sub(d, "target", dev=target, bus=bus)
     _sub(d, "readonly")
     if boot:
@@ -143,13 +148,13 @@ def cdrom_with_media(disk: ET.Element, path: Optional[str]) -> ET.Element:
     PCI/drive address stay as they are, so libvirt changes the media in place instead of rejecting a
     different device; the tray is closed so the guest sees the disc at once."""
     d = ET.fromstring(tostring(disk))
-    d.set("type", "file")
+    d.set("type", "block" if path and path.startswith("/dev/") else "file")
     for tag in ("source", "backingStore"):
         for el in d.findall(tag):
             d.remove(el)
     if path:
         drv = d.find("driver")
-        d.insert(list(d).index(drv) + 1 if drv is not None else 0, ET.Element("source", {"file": path}))
+        d.insert(list(d).index(drv) + 1 if drv is not None else 0, _cd_source(path))
     tgt = d.find("target")
     if tgt is not None:
         if path:
@@ -499,6 +504,44 @@ def set_vcpus(dom: ET.Element, vcpus: int, hotadd: bool, vmax: int) -> None:
         _sync_numa(dom)
 
 
+HV_VENDOR_ID = "LSXVEHOST000"   # 12 characters, any value other than the KVM / Hyper-V defaults
+
+
+def set_hide_hypervisor(root: ET.Element, on: bool) -> None:
+    """Hide the hypervisor from the guest: no KVM CPUID signature and a neutral Hyper-V vendor id.
+    Older NVIDIA GeForce drivers (before 465) stop with code 43 when they see a VM; some anti-cheat and
+    licence checks too. The guest keeps working, only the CPUID leaves change."""
+    feats = root.find("features")
+    if feats is None:
+        feats = ET.SubElement(root, "features")
+    kvm = feats.find("kvm")
+    if on:
+        if kvm is None:
+            kvm = ET.SubElement(feats, "kvm")
+        hid = kvm.find("hidden")
+        if hid is None:
+            hid = ET.SubElement(kvm, "hidden")
+        hid.set("state", "on")
+        hv = feats.find("hyperv")
+        if hv is not None:
+            vid = hv.find("vendor_id")
+            if vid is None:
+                vid = ET.SubElement(hv, "vendor_id")
+            vid.set("state", "on")
+            vid.set("value", HV_VENDOR_ID)
+    else:
+        if kvm is not None:
+            for el in kvm.findall("hidden"):
+                kvm.remove(el)
+            if not len(kvm):
+                feats.remove(kvm)
+        hv = feats.find("hyperv")
+        if hv is not None:
+            for el in hv.findall("vendor_id"):
+                if el.get("value") == HV_VENDOR_ID:
+                    hv.remove(el)
+
+
 def hostdev_id(h: dict) -> str:
     return f"pci:{h['address']}" if h["type"] == "pci" else f"usb:{h['vendor']}:{h['product']}"
 
@@ -710,6 +753,7 @@ def parse_domain(xml: str) -> dict:
         vram = None
     hostdevs = [h for h in (_parse_hostdev(e) for e in root.findall("devices/hostdev")) if h]
     mx = root.find("maxMemory")
+    kh = root.find("features/kvm/hidden")
     return {
         "name": txt("name"), "uuid": txt("uuid"), "description": txt("description"), "title": txt("title"),
         "domain_type": root.get("type"), "vcpus": vcur, "vcpus_max": vmax,
@@ -723,6 +767,7 @@ def parse_domain(xml: str) -> dict:
                             if c.get("type") == "usb" and c.get("model") != "none"],
         "video": {"model": vm_.get("type") if vm_ is not None else None, "vram_mib": vram},
         "hostdevs": hostdevs, "autostart_cfg": parse_autostart(root),
+        "hide_hypervisor": kh is not None and kh.get("state") == "on",
         "memory_mib": int(mem_kib // 1024), "firmware": firmware, "secure_boot": secure, "tpm": tpm,
         "machine": (os_el.find("type").get("machine") if os_el is not None and os_el.find("type") is not None else ""),
         "os_type": mdv("os-type", "other"), "os_variant": mdv("os-variant"), "template": mdv("template") == "true",

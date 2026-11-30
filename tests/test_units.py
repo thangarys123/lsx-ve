@@ -250,6 +250,56 @@ class DomainXml(unittest.TestCase):
         self.assertEqual(info["name"], name)
         self.assertEqual(info["description"], notes)
 
+    def test_host_cd_drive_and_hidden_hypervisor(self):
+        """A host CD/DVD drive is a block cdrom; switching between ISO and drive keeps target and bus;
+        hiding the hypervisor sets kvm/hidden (+ Hyper-V vendor id) and is undone cleanly."""
+        from lsxve.api.routes_vm import _media, validate_spec
+        self.assertEqual(_media("host:sr0", "cdrom"), "host:sr0")
+        self.assertEqual(_media("rocky.iso", "cdrom"), "rocky.iso")
+        for bad in ("host:sda", "host:../sr0", "host:sr0;x", "/dev/sr0"):
+            with self.assertRaises(v.ValidationError):
+                _media(bad, "cdrom")
+        cd = domxml.build_cdrom("/dev/sr0", "sdb")
+        self.assertEqual(cd.get("type"), "block")
+        self.assertEqual(cd.find("source").get("dev"), "/dev/sr0")
+        iso = domxml.cdrom_with_media(cd, "/lsxve/iso/a.iso")
+        self.assertEqual((iso.get("type"), iso.find("source").get("file")), ("file", "/lsxve/iso/a.iso"))
+        back = domxml.cdrom_with_media(iso, "/dev/sr1")
+        self.assertEqual((back.get("type"), back.find("source").get("dev"), back.find("target").get("dev")), ("block", "/dev/sr1", "sdb"))
+        self.assertIsNone(domxml.cdrom_with_media(back, None).find("source"))
+
+        spec = validate_spec({"name": "gpu01", "os_type": "windows", "vcpus": 2, "memory_mib": 4096})
+        root = domxml.build_domain(spec, "kvm", [], "/dev/sr0", False, "admin")
+        self.assertEqual(domxml.parse_domain(domxml.tostring(root))["cdroms"][0]["path"], "/dev/sr0")
+        self.assertFalse(domxml.parse_domain(domxml.tostring(root))["hide_hypervisor"])
+        domxml.set_hide_hypervisor(root, True)
+        xml = domxml.tostring(root)
+        self.assertTrue(domxml.parse_domain(xml)["hide_hypervisor"])
+        self.assertIn(domxml.HV_VENDOR_ID, xml)
+        domxml.set_hide_hypervisor(root, False)
+        xml = domxml.tostring(root)
+        self.assertFalse(domxml.parse_domain(xml)["hide_hypervisor"])
+        self.assertNotIn("<kvm", xml)
+        self.assertNotIn(domxml.HV_VENDOR_ID, xml)
+        self.assertIn("<relaxed", xml)                   # the other Hyper-V enlightenments stay
+
+    def test_hostdev_plan_needs_whole_iommu_group(self):
+        from unittest import mock
+        from lsxve.hv import driver
+        from lsxve.host import hardware
+        D = driver.Hypervisor
+        peers = {"0000:01:00.0": [{"address": "0000:01:00.1", "class": "0x040300", "driver": "snd_hda_intel"}],
+                 "0000:01:00.1": [{"address": "0000:01:00.0", "class": "0x030000", "driver": "nouveau"}]}
+        gpu, audio = {"type": "pci", "address": "0000:01:00.0"}, {"type": "pci", "address": "0000:01:00.1"}
+        with mock.patch.object(hardware, "iommu_peers", lambda a: peers.get(a, [])):
+            with self.assertRaises(driver.Conflict) as e:
+                D._check_hostdev_plan([], [], [gpu], False)
+            self.assertIn("0000:01:00.1", str(e.exception))
+            D._check_hostdev_plan([], [], [gpu, audio], False)          # whole group: fine
+            with self.assertRaises(driver.Conflict):
+                D._check_hostdev_plan([], [], [gpu, audio], True)       # PCI only while powered off
+            D._check_hostdev_plan([], [], [{"type": "usb", "vendor": "046d", "product": "c52b"}], True)
+
     def test_finish_install_ejects_iso_and_boots_disk(self):
         """After the guest OS is installed: ISO out of the drive, hard disk first, marker gone."""
         import types

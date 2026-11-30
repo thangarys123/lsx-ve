@@ -225,8 +225,10 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           {hw.nics.map((n: any, i: number) => <HwRow key={n.mac} label={`Network adapter ${i + 1}`}>
             <Link to="/networking">{n.source}</Link> ({n.link === "up" ? "connected" : "disconnected"}) | <span className="mono">{n.mac}</span> · {n.model}
           </HwRow>)}
-          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}{vm.install_media && c.path === vm.install_media && <div className="small muted">ejected automatically once the guest OS is installed; the VM then boots from its hard disk</div>}</HwRow>)}
-          {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={`${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}><span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span> (passthrough)</HwRow>)}
+          {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.host_drive ? `Host CD/DVD drive /dev/${c.host_drive} (connected)` : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}{vm.install_media && c.path === vm.install_media && <div className="small muted">ejected automatically once the guest OS is installed; the VM then boots from its hard disk</div>}</HwRow>)}
+          {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={h.gpu ? "GPU (passthrough)" : `${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}>
+            {h.name && <>{h.name} · </>}<span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>{h.present === false ? <span className="muted"> (not present on the host)</span> : " (passthrough)"}
+          </HwRow>)}
           {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
           {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}
           <div>Video card</div><div>{vm.resources?.video?.model === "virtio" || !vm.resources?.video?.model ? "VirtIO GPU" : `${vm.resources.video.model.toUpperCase()}${vm.resources.video.vram_mib ? `, ${vm.resources.video.vram_mib} MiB` : ""}`}</div>
@@ -364,7 +366,7 @@ function Configure({ vm, onEdit }: { vm: any; onEdit: () => void }) {
         <Panel title="CD/DVD drives" icon="iso" flush>
           <DataTable rowKey={(r: any) => r.target} rows={hw.cdroms} empty="No CD/DVD drive." cols={[
             { key: "target", label: "Device", render: (r: any) => <span className="mono">{r.target}</span> },
-            { key: "iso", label: "Media", render: (r: any) => r.iso ?? <span className="muted">empty</span> },
+            { key: "iso", label: "Media", render: (r: any) => r.host_drive ? `Host drive /dev/${r.host_drive}` : r.iso ?? <span className="muted">empty</span> },
           ]} />
         </Panel>
         <Panel title="Network adapters" icon="nic" flush><NicTable vm={vm} /></Panel>
@@ -539,6 +541,15 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
   const ac = vm.autostart_cfg ?? {};
   const [aus, setAus] = useState<any>({ enabled: !!ac.enabled, order: ac.order || 0, start_delay: ac.start_delay ?? -1, stop_delay: ac.stop_delay ?? -1, stop_action: ac.stop_action || "", wait_heartbeat: !!ac.wait_heartbeat });
   const devs = useAsync(() => api.get("/api/v1/host-devices").catch(() => ({ pci: [], usb: [], iommu: false })));
+  const [hideHv, setHideHv] = useState(!!vm.hide_hypervisor);
+  const pciList: any[] = (devs.data?.pci ?? []).filter((d: any) => !String(d.class).toLowerCase().startsWith("0x06"));
+  const pciName = (addr?: string) => { const d = pciList.find((x: any) => x.address === addr); return d ? `${d.vendor} ${d.product}`.trim() : undefined; };
+  const onVm = (addr: string) => (vm.hostdevs ?? []).some((h: any) => h.address === addr && !rmDevs.includes(h.id)) || addDevs.some((x) => x.address === addr);
+  const groupPeers = (d: any) => d.iommu_group == null ? [] : pciList.filter((x: any) => x.iommu_group === d.iommu_group && x.address !== d.address && !onVm(x.address));
+  const pciProblem = (d: any): string | undefined => onVm(d.address) ? "already added" : d.blocked ? d.blocked
+    : d.used_by.filter((n: string) => n !== vm.name).length ? `used by ${d.used_by.filter((n: string) => n !== vm.name).join(", ")}` : undefined;
+  const addPci = (list: any[], gpu: boolean) => setAddDevs([...addDevs, ...list.map((d: any, i: number) => ({ type: "pci", address: d.address, gpu: gpu && i === 0, label: `${d.vendor} ${d.product}`.trim() }))]);
+  const hasGpu = (vm.hostdevs ?? []).some((h: any) => h.gpu && !rmDevs.includes(h.id)) || addDevs.some((x) => x.gpu) || !!vm.hide_hypervisor;
   const { run, busy } = useAction();
   useEffect(() => {
     const hmhz = ctx.data?.[0]?.host_mhz;
@@ -582,7 +593,8 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (rz.length) b.resize_disks = rz.map(([target, size_gib]) => ({ target, size_gib }));
     const lm = Object.entries(limits);
     if (lm.length) b.disk_limits = lm.map(([target, l]) => ({ target, iops: l.iops || 0, mbps: l.mbps || 0 }));
-    if (addDevs.length) b.add_hostdevs = addDevs;
+    if (addDevs.length) b.add_hostdevs = addDevs.map(({ type, address, vendor, product }) => (type === "pci" ? { type, address } : { type, vendor, product }));
+    if (hideHv !== !!vm.hide_hypervisor) b.hide_hypervisor = hideHv;
     if (rmDevs.length) b.remove_hostdevs = rmDevs;
     const asChanged = JSON.stringify(aus) !== JSON.stringify({ enabled: !!ac.enabled, order: ac.order || 0, start_delay: ac.start_delay ?? -1, stop_delay: ac.stop_delay ?? -1, stop_action: ac.stop_action || "", wait_heartbeat: !!ac.wait_heartbeat });
     if (asChanged && !vm.template) {
@@ -628,10 +640,17 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
               <Field label="vCPUs" help={running && res.cpu_hotadd ? `CPU hot add: up to ${res.vcpus_max} vCPUs live` : undefined}><input type="number" min={1} max={hv.host_threads} value={vcpus} onChange={(e) => setVcpus(Number(e.target.value))} /></Field>
               <Field label="Memory" help={running && res.mem_hotadd ? `Memory hot add: +128 MiB steps live, up to ${mib(res.mem_max_mib)} (${(res.mem_slots ?? 16) - (res.mem_dimms ?? 0)} of ${res.mem_slots ?? 16} slots free)` : undefined}><div className="unit-input"><input type="number" min={128} step={running && res.mem_hotadd ? 128 : 256} value={mem} onChange={(e) => setMem(Number(e.target.value))} /><span>MiB</span></div></Field>
             </div>
-            <Field label="CD/DVD media">
+            <Field label="CD/DVD media" help={cdrom.startsWith("host:") ? "Physical drive of the host: the VM reads the disc that is in it; change discs on the host." : undefined}>
               <select value={cdrom} onChange={(e) => setCdrom(e.target.value)} disabled={vm.hardware.cdroms.length === 0}>
                 <option value="">Empty (eject)</option>
-                {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                <optgroup label="Datastore ISO file">
+                  {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                </optgroup>
+                {(devs.data?.optical ?? []).length > 0 && <optgroup label="Host CD/DVD drive">
+                  {devs.data.optical.map((d: any) => { const other = d.used_by.filter((n: string) => n !== vm.name);
+                    return <option key={d.id} value={d.id} disabled={other.length > 0 && cdrom !== d.id}>
+                      /dev/{d.name} {[d.vendor, d.model].filter(Boolean).join(" ")}{d.media ? "" : " (no disc)"}{other.length ? ` — used by ${other.join(", ")}` : ""}</option>; })}
+                </optgroup>}
               </select>
             </Field>
             <Field label="Boot order">
@@ -746,38 +765,52 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             {running && <div className="small muted">Video changes apply at the next power on.</div>}
           </div>
         </Panel>
-        <Panel title="PCI and USB devices">
+        <Panel title="Passthrough devices (GPU, PCI, USB)">
           <div className="form">
-            {(devs.data && !devs.data.iommu) && <div className="small muted">IOMMU (intel_iommu / amd_iommu) is not active: PCI passthrough is unavailable. USB devices can still be attached.</div>}
+            {(devs.data && !devs.data.iommu) && <div className="small muted">IOMMU (VT-d / AMD-Vi) is not active: GPU and PCI passthrough are unavailable. USB devices can still be attached.</div>}
             {(vm.hostdevs ?? []).map((h: any) => (
               <div key={h.id} className="row">
-                <span className="badge">{h.type.toUpperCase()}</span>
-                <span className="mono" style={{ flex: 1 }}>{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>
-                <label className="check"><input type="checkbox" checked={rmDevs.includes(h.id)} onChange={(e) => setRmDevs(e.target.checked ? [...rmDevs, h.id] : rmDevs.filter((x) => x !== h.id))} /> Remove</label>
+                <span className="badge">{h.gpu ? "GPU" : h.type.toUpperCase()}</span>
+                <span style={{ flex: 1 }}>{h.name ?? pciName(h.address) ?? ""} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
+                <label className="check" title={running && h.type === "pci" ? "Power off the VM to remove a PCI device" : undefined}>
+                  <input type="checkbox" disabled={running && h.type === "pci"} checked={rmDevs.includes(h.id)} onChange={(e) => setRmDevs(e.target.checked ? [...rmDevs, h.id] : rmDevs.filter((x) => x !== h.id))} /> Remove</label>
               </div>
             ))}
             {addDevs.map((h, i) => (
-              <div key={i} className="row"><span className="badge blue">new {h.type.toUpperCase()}</span><span className="mono" style={{ flex: 1 }}>{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>
+              <div key={i} className="row"><span className="badge blue">new {h.gpu ? "GPU" : h.type.toUpperCase()}</span>
+                <span style={{ flex: 1 }}>{h.label} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
                 <Btn icon="trash" kind="danger" onClick={() => setAddDevs(addDevs.filter((_, j) => j !== i))} /></div>
             ))}
-            <div className="row">
-              <select value="" onChange={(e) => {
-                const [t, a, b2] = e.target.value.split("|");
-                if (!t) return;
-                setAddDevs([...addDevs, t === "pci" ? { type: "pci", address: a } : { type: "usb", vendor: a, product: b2 }]);
-              }} style={{ flex: 1 }}>
-                <option value="">Add PCI or USB device…</option>
-                <optgroup label={running ? "PCI devices (power off the VM to add)" : "PCI devices"}>
-                  {(devs.data?.pci ?? []).map((d: any) => <option key={d.id} value={`pci|${d.address}`} disabled={running || !!d.blocked || d.used_by.length > 0 || addDevs.some((x) => x.address === d.address)}>
-                    {d.address} {d.vendor} {d.product}{d.blocked ? ` — ${d.blocked}` : d.used_by.length ? ` — used by ${d.used_by.join(", ")}` : ""}</option>)}
-                </optgroup>
-                <optgroup label="USB devices">
-                  {(devs.data?.usb ?? []).map((d: any) => <option key={d.id} value={`usb|${d.vendor}|${d.product}`} disabled={d.used_by.length > 0 || addDevs.some((x) => x.vendor === d.vendor && x.product === d.product)}>
-                    {d.vendor}:{d.product} {d.vendor_name} {d.product_name}{d.used_by.length ? ` — used by ${d.used_by.join(", ")}` : ""}</option>)}
-                </optgroup>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <select value="" disabled={running || !devs.data?.iommu} style={{ flex: "1 1 220px" }} title={running ? "Power off the VM to add a GPU" : undefined}
+                onChange={(e) => { const g = pciList.find((d: any) => d.address === e.target.value); if (g) addPci([g, ...groupPeers(g)], true); }}>
+                <option value="">{running ? "Add graphics card (power off first)…" : "Add graphics card (GPU)…"}</option>
+                {pciList.filter((d: any) => d.gpu).map((d: any) => { const why = pciProblem(d) ?? groupPeers(d).map(pciProblem).find(Boolean);
+                  return <option key={d.id} value={d.address} disabled={!!why}>{d.vendor} {d.product} ({d.address}){groupPeers(d).length ? ` + ${groupPeers(d).length} function(s)` : ""}{why ? ` — ${why}` : ""}</option>; })}
+              </select>
+              <select value="" disabled={running || !devs.data?.iommu} style={{ flex: "1 1 220px" }} title={running ? "Power off the VM to add a PCI device" : undefined}
+                onChange={(e) => { const d = pciList.find((x: any) => x.address === e.target.value); if (d) addPci([d, ...groupPeers(d)], false); }}>
+                <option value="">{running ? "Add PCI device (power off first)…" : "Add PCI device…"}</option>
+                {pciList.filter((d: any) => !d.gpu).map((d: any) => { const why = pciProblem(d);
+                  return <option key={d.id} value={d.address} disabled={!!why}>{d.address} {d.vendor} {d.product}{why ? ` — ${why}` : ""}</option>; })}
+              </select>
+              <select value="" style={{ flex: "1 1 220px" }} onChange={(e) => {
+                const d = (devs.data?.usb ?? []).find((x: any) => x.id === e.target.value);
+                if (d) setAddDevs([...addDevs, { type: "usb", vendor: d.vendor, product: d.product, label: `${d.vendor_name} ${d.product_name}`.trim() }]);
+              }}>
+                <option value="">Add USB device…</option>
+                {(devs.data?.usb ?? []).filter((d: any, i: number, all: any[]) => all.findIndex((x: any) => x.id === d.id) === i).map((d: any) => {
+                  const taken = (vm.hostdevs ?? []).some((h: any) => h.id === d.id) || addDevs.some((x) => x.vendor === d.vendor && x.product === d.product);
+                  const other = d.used_by.filter((n: string) => n !== vm.name);
+                  return <option key={d.id} value={d.id} disabled={taken || other.length > 0}>{d.vendor_name} {d.product_name} ({d.vendor}:{d.product}){d.duplicates ? ` — ${d.duplicates + 1} identical devices, the first one is used` : ""}{other.length ? ` — used by ${other.join(", ")}` : ""}</option>;
+                })}
               </select>
             </div>
-            <div className="small muted">A passed-through device is used exclusively by this VM and is detached from the host while the VM runs. Devices the host needs (management NIC, boot disk controller, primary GPU) are blocked.</div>
+            {hasGpu && <>
+              <label className="check"><input type="checkbox" checked={hideHv} onChange={(e) => setHideHv(e.target.checked)} /> Hide the hypervisor from the guest <span className="small muted">(older NVIDIA GeForce drivers stop with code 43 in a VM; at the next power on)</span></label>
+              <div className="small muted">GPU passthrough: the card and its other functions (HDMI audio, USB-C) go to this VM together. UEFI firmware is recommended. The guest shows its desktop on the monitor connected to the card; the virtual display stays for the console. Install the GPU driver in the guest.</div>
+            </>}
+            <div className="small muted">A passed-through device is used exclusively by this VM and is detached from the host while the VM runs. GPU and PCI devices: while the VM is powered off; USB devices also live. Devices the host needs (management NIC, boot disk controller, primary display) are blocked.</div>
           </div>
         </Panel>
         <Panel title="Serial ports">

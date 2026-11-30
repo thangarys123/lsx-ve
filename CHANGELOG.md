@@ -10,6 +10,35 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.25** (build 20261130-2340): GPU passthrough, host CD/DVD drive, USB passthrough.
+
+### Added
+- **GPU passthrough** in *Edit settings > Passthrough devices*: *Add graphics card (GPU)* lists the
+  display adapters of the host and adds the card together with the other devices of its IOMMU group
+  (HDMI / DP audio, USB-C controller). The host's primary display adapter, cards used by another VM and
+  groups with blocked devices are shown but cannot be picked. Option **Hide the hypervisor from the
+  guest** (KVM signature hidden, neutral Hyper-V vendor id) for older NVIDIA GeForce drivers that stop
+  with code 43 in a VM. The VM summary shows a passed-through card as *GPU (passthrough)* with its name.
+- **Host CD/DVD drive**: the CD/DVD media of a VM (wizard and *Edit settings*) can be a physical drive of
+  the host (`/dev/srN`, with vendor, model and whether a disc is in) instead of an ISO file; the drive is
+  given to one VM at a time. Switching between ISO and host drive keeps the VM's CD/DVD device.
+- **USB passthrough** has its own picker with device names; a VM without a USB controller (e.g.
+  imported) gets a USB 3 (xHCI) controller when the first USB device is added. Identical devices
+  (same vendor:product) are marked. USB devices still work on a running VM.
+
+### Changed
+- A PCI device whose IOMMU group holds other devices the host still drives is refused before anything
+  changes, with the devices to add (before, the VM failed to start with a libvirt error). Adding or
+  removing PCI devices on a running VM is refused up front.
+- Passed-through devices show their host names in the VM summary and in *Edit settings*.
+
+### Verified
+- Unit tests: host drive as block CD/DVD and switching to and from ISO files, hiding the hypervisor
+  on and off (other Hyper-V settings stay), the IOMMU group check (GPU without its audio function is
+  refused, with it accepted; PCI only powered off; USB live). Web UI (mock with an Intel iGPU and an
+  RTX 3070): primary display blocked, GPU added with its audio function, the save request carries
+  the host drive, both PCI functions and the hide option. **Not tested on a host with a real GPU.**
+
 Update **1.1.24** (build 20261130-2330): Recent tasks scrolling.
 
 ### Fixed

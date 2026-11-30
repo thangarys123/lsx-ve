@@ -33,8 +33,13 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * No live migration, clustering, HA, shared-nothing vMotion equivalent, or vCenter-like management.
 * PCI passthrough needs an active IOMMU (`intel_iommu=on` / `amd_iommu=on`) and the VM powered off when the
   device is added. Devices the host needs (management NIC, controller of a used disk, primary GPU, bridges)
-  are refused. Whole IOMMU groups are not checked: if a device shares its group with others, the VM
-  fails to start with a libvirt error. USB devices are matched by vendor:product ID.
+  are refused. A device whose IOMMU group holds other devices the host still drives is refused until
+  those are added too (a GPU is added together with its audio / USB-C functions). The primary display
+  adapter of the host cannot be passed through, so a host with a single GPU cannot give it to a VM.
+  GPU passthrough is not tested on real hardware yet: vendor reset bugs (some AMD cards), ROM files
+  and a GPU as the VM's only display are not handled. USB devices are matched by vendor:product ID;
+  of two identical devices the host passes the first one it finds.
+* A host CD/DVD drive (`/dev/srN`) is given to one VM at a time; the disc is changed on the host.
 * Resource allocation: CPU shares / limit and disk IOPS / bandwidth limits use cgroups and QEMU throttling.
   There is no CPU or memory *reservation* (except "reserve all memory", which locks the guest RAM) and no
   resource pools.

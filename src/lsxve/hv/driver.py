@@ -405,7 +405,9 @@ class Hypervisor:
                 except libvirt.libvirtError:
                     pass
         for cd in live["cdroms"]:
-            cd["iso"] = os.path.basename(cd["path"]) if cd["path"] else None
+            host_dev = bool(cd["path"]) and cd["path"].startswith("/dev/")
+            cd["host_drive"] = os.path.basename(cd["path"]) if host_dev else None
+            cd["iso"] = (f"host:{cd['host_drive']}" if host_dev else os.path.basename(cd["path"])) if cd["path"] else None
         ips: List[dict] = []
         ip_source = None
         agent_state = live.get("guest_agent")
@@ -447,7 +449,8 @@ class Hypervisor:
             "resources": {**{k: persistent[k] for k in ("cpu_shares", "cpu_quota_us", "mem_locked", "cpu_hotadd",
                                                         "vcpus_max", "video", "mem_hotadd", "mem_max_mib")},
                           "mem_dimms": live["mem_dimms"], "mem_slots": domxml.MEM_SLOTS},
-            "hostdevs": persistent["hostdevs"], "install_media": persistent.get("install_media"),
+            "hostdevs": self._name_hostdevs(persistent["hostdevs"]), "install_media": persistent.get("install_media"),
+            "hide_hypervisor": persistent["hide_hypervisor"],
             "autostart_cfg": self._autostart_cfg(dom, persistent),
             "pending_restart": bool(pending_list), "pending_changes": pending_list, "guest_ips": ips, "guest_ip_source": ip_source,
             "guest": self._guest_info(dom, agent_state),
@@ -516,9 +519,11 @@ class Hypervisor:
             raise HypervisorError("UEFI firmware (OVMF) is not available on this host")
         if spec.get("secure_boot") and not caps["secure_boot"]:
             raise HypervisorError("Secure Boot firmware is not available on this host")
+        if spec.get("hostdevs"):
+            self._check_hostdev_plan([], [], spec["hostdevs"], False)
         cdrom_path = None
         if spec.get("iso"):
-            cdrom_path = self.iso_path(spec["iso"])
+            cdrom_path = self.media_path(spec["iso"])
         created = []
         disks = []
         try:
@@ -748,15 +753,64 @@ class Hypervisor:
                            "(the guest needs the virtio-scsi driver to see it)", "target": tgt, "connected": True}
 
     # -- host devices (passthrough) ---------------------------------------
+    def _name_hostdevs(self, devs: List[dict]) -> List[dict]:
+        """Passed-through devices with the names the host knows them by (GPU, audio, USB stick ...)."""
+        if not devs:
+            return devs
+        names: Dict[str, dict] = {}
+        try:
+            flags = libvirt.VIR_CONNECT_LIST_NODE_DEVICES_CAP_PCI_DEV | libvirt.VIR_CONNECT_LIST_NODE_DEVICES_CAP_USB_DEV
+            for nd in self.conn().listAllDevices(flags):
+                cap = ET.fromstring(nd.XMLDesc(0)).find("capability")
+                if cap is None:
+                    continue
+                if cap.get("type") == "pci":
+                    addr = "%04x:%02x:%02x.%x" % tuple(int(cap.findtext(k) or "0") for k in ("domain", "bus", "slot", "function"))
+                    names[f"pci:{addr}"] = {"name": f"{cap.findtext('vendor') or ''} {cap.findtext('product') or ''}".strip(),
+                                            "gpu": (cap.findtext("class") or "").lower().startswith("0x03")}
+                elif cap.get("type") == "usb_device" and cap.find("vendor") is not None and cap.find("product") is not None:
+                    vid = cap.find("vendor").get("id", "0x0")[2:].lower().zfill(4)
+                    pid = cap.find("product").get("id", "0x0")[2:].lower().zfill(4)
+                    names.setdefault(f"usb:{vid}:{pid}", {"name": f"{cap.find('vendor').text or ''} {cap.find('product').text or ''}".strip(),
+                                                          "gpu": False})
+        except libvirt.libvirtError:
+            pass
+        return [{**h, "name": names.get(h["id"], {}).get("name") or None, "gpu": names.get(h["id"], {}).get("gpu", False),
+                 "present": h["id"] in names} for h in devs]
+
+    @staticmethod
+    def _check_hostdev_plan(current: List[dict], remove: List[str], add: List[dict], running: bool) -> None:
+        """Refuse a passthrough plan the VM could not start with, before anything is changed: PCI devices
+        only while powered off, and every device of an IOMMU group (a GPU and its audio function) together."""
+        from ..host import hardware
+        if running and (any(h["type"] == "pci" for h in add)
+                        or any(i.startswith("pci:") for i in remove)):
+            raise Conflict("Power off the VM to add or remove a PCI device or GPU (USB devices work live)")
+        final = {h["address"] for h in current if h["type"] == "pci" and h["id"] not in remove}
+        final |= {h["address"] for h in add if h["type"] == "pci"}
+        for h in add:
+            if h["type"] != "pci":
+                continue
+            missing = [p["address"] for p in hardware.iommu_peers(h["address"])
+                       if p["address"] not in final and p["driver"] not in hardware.VFIO_OK_DRIVERS]
+            if missing:
+                raise Conflict(f"PCI device {h['address']} shares its IOMMU group with {', '.join(missing)}, which the "
+                               f"host still uses; add {'it' if len(missing) == 1 else 'them'} to the VM as well "
+                               f"(for a graphics card: its audio / USB-C function)")
+
     def list_host_devices(self) -> dict:
         c = self.conn()
         users: Dict[str, List[str]] = {}
         for d in c.listAllDomains(0):
             try:
-                for h in domxml.parse_domain(self._xml(d, inactive=d.isPersistent()))["hostdevs"]:
-                    users.setdefault(h["id"], []).append(d.name())
+                info = domxml.parse_domain(self._xml(d, inactive=d.isPersistent()))
             except libvirt.libvirtError:
                 continue
+            for h in info["hostdevs"]:
+                users.setdefault(h["id"], []).append(d.name())
+            for cd in info["cdroms"]:
+                if cd["path"] and cd["path"].startswith("/dev/"):
+                    users.setdefault(f"host:{os.path.basename(cd['path'])}", []).append(d.name())
         pci, usb = [], []
         flags = libvirt.VIR_CONNECT_LIST_NODE_DEVICES_CAP_PCI_DEV | libvirt.VIR_CONNECT_LIST_NODE_DEVICES_CAP_USB_DEV
         for nd in c.listAllDevices(flags):
@@ -770,8 +824,10 @@ class Hypervisor:
             if cap.get("type") == "pci":
                 addr = "%04x:%02x:%02x.%x" % tuple(int(cap.findtext(k) or "0") for k in ("domain", "bus", "slot", "function"))
                 grp = cap.find("iommuGroup")
+                pclass = cap.findtext("class") or ""
                 pci.append({"id": f"pci:{addr}", "address": addr, "vendor": cap.findtext("vendor") or "",
-                            "product": cap.findtext("product") or "", "class": cap.findtext("class") or "",
+                            "product": cap.findtext("product") or "", "class": pclass,
+                            "gpu": pclass.lower().startswith("0x03"),
                             "driver": r.findtext("driver/name") or "",
                             "iommu_group": int(grp.get("number")) if grp is not None else None,
                             "used_by": users.get(f"pci:{addr}", [])})
@@ -787,7 +843,12 @@ class Hypervisor:
                             "used_by": users.get(f"usb:{vid}:{pid}", [])})
         pci.sort(key=lambda x: x["address"])
         usb.sort(key=lambda x: (x["vendor"], x["product"]))
-        return {"pci": pci, "usb": usb}
+        for u in usb:   # the same vendor:product twice: passthrough by ID takes the first one the host finds
+            u["duplicates"] = sum(1 for x in usb if x["id"] == u["id"]) - 1
+        from ..host import hardware
+        optical = [{**o, "id": f"host:{o['name']}", "used_by": users.get(f"host:{o['name']}", [])}
+                   for o in hardware.optical_drives()]
+        return {"pci": pci, "usb": usb, "optical": optical}
 
     # -- edit -----------------------------------------------------------
     def update_vm(self, uuid: str, changes: dict) -> dict:
@@ -810,6 +871,12 @@ class Hypervisor:
             root = ET.fromstring(self._xml(dom, inactive=True))
         cur = domxml.parse_domain(domxml.tostring(root))
         live_now = domxml.parse_domain(self._xml(dom)) if running else cur
+        if changes.get("add_hostdevs"):
+            self._check_hostdev_plan(cur["hostdevs"], changes.get("remove_hostdevs", []), changes["add_hostdevs"], running)
+        if "hide_hypervisor" in changes:
+            domxml.set_hide_hypervisor(root, changes["hide_hypervisor"])
+            if running and changes["hide_hypervisor"] != live_now["hide_hypervisor"]:
+                notes.append("Hiding the hypervisor from the guest takes effect at next power on")
         hot_live = []
         if "vcpus" in changes or "cpu_hotadd" in changes:
             n = changes.get("vcpus", cur["vcpus"])
@@ -958,11 +1025,16 @@ class Hypervisor:
                 raise Conflict("Power off the VM to remove a PCI device")
             dom.detachDeviceFlags(domxml.tostring(domxml.build_hostdev(h)), live_flag)
         for h in changes.get("add_hostdevs", []):
-            if running and h["type"] == "pci":
-                raise Conflict("Power off the VM to add a PCI device")
+            if h["type"] == "usb" and not domxml.parse_domain(self._xml(dom, inactive=True))["usb_controllers"]:
+                # imported VMs may come without one; USB passthrough needs a USB 3 (xHCI) controller
+                dom.attachDeviceFlags(domxml.tostring(ET.Element("controller", {"type": "usb", "model": "qemu-xhci",
+                                                                                 "ports": "15"})), live_flag)
+                notes.append("USB 3 (xHCI) controller added")
             dom.attachDeviceFlags(domxml.tostring(domxml.build_hostdev(h)), live_flag)
+            notes.append(f"{'PCI' if h['type'] == 'pci' else 'USB'} device {h.get('address') or h['vendor'] + ':' + h['product']} "
+                         f"{'attached' if running else 'added'}")
         if "cdrom" in changes:
-            path = self.iso_path(changes["cdrom"]) if changes["cdrom"] else None
+            path = self.media_path(changes["cdrom"]) if changes["cdrom"] else None
             if self._set_cdrom_media(dom, path) is None:
                 raise HypervisorError("VM has no CD/DVD drive")
         for t in changes.get("remove_disks", []):
@@ -1461,6 +1533,17 @@ class Hypervisor:
         except NotFound:
             return []
         return [v for v in vols if v["name"].lower().endswith((".iso", ".img"))]
+
+    def media_path(self, name: str) -> str:
+        """CD/DVD media: an ISO in the library, or 'host:srN' for a physical drive of the host."""
+        if name.startswith("host:"):
+            from ..host import hardware
+            dev = name[5:]
+            drive = next((d for d in hardware.optical_drives() if d["name"] == dev), None)
+            if drive is None:
+                raise NotFound(f"The host has no CD/DVD drive {dev}")
+            return drive["path"]
+        return self.iso_path(name)
 
     def iso_path(self, name: str) -> str:
         try:

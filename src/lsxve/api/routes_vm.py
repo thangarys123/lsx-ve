@@ -64,6 +64,16 @@ def _hostdev(x, field):
             "product": v.string(str(x.get("product", "")).lower(), f"{field}.product", 4, 4, RE_USBID)}
 
 
+RE_HOST_CD = re.compile(r"^host:sr[0-9]{1,2}$")
+
+
+def _media(x, field):
+    """CD/DVD media: an ISO file name from the library, or host:srN for a physical drive of the host."""
+    if isinstance(x, str) and x.startswith("host:"):
+        return v.string(x, field, 7, 9, RE_HOST_CD)
+    return v.string(x, field, 1, 200, v.RE_FILENAME)
+
+
 def _check_hostdevs(devs):
     for h in devs:
         if h["type"] == "pci":
@@ -106,7 +116,7 @@ def validate_spec(body: dict) -> dict:
         "hostdevs": v.list_of(body.get("hostdevs", []), "hostdevs", _hostdev, 8),
     }
     if body.get("iso"):
-        spec["iso"] = v.string(body["iso"], "iso", 1, 200, v.RE_FILENAME)
+        spec["iso"] = _media(body["iso"], "iso")
     if spec["secure_boot"] and spec["firmware"] != "uefi":
         raise v.ValidationError("secure_boot", "Secure Boot requires UEFI firmware")
     return spec
@@ -180,7 +190,9 @@ def register(ctx: Ctx) -> None:
         if "autostart" in b:
             ch["autostart"] = v.boolean(b["autostart"], "autostart")
         if "cdrom" in b:
-            ch["cdrom"] = v.string(b["cdrom"], "cdrom", 1, 200, v.RE_FILENAME) if b["cdrom"] else None
+            ch["cdrom"] = _media(b["cdrom"], "cdrom") if b["cdrom"] else None
+        if "hide_hypervisor" in b:
+            ch["hide_hypervisor"] = v.boolean(b["hide_hypervisor"], "hide_hypervisor")
         if "add_disks" in b:
             ch["add_disks"] = v.list_of(b["add_disks"], "add_disks", _disk, 8)
         if "remove_disks" in b:

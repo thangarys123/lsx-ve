@@ -3,7 +3,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "./api";
 import { Icon } from "./icons";
-import { cls, nameProblem, NameKind, STATE_LABEL, suggestName } from "./util";
+import { cls, NAME_MAX, nameProblem, NameKind, STATE_LABEL, suggestName } from "./util";
 
 /* ------------------------------------------------------------------ data loading */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
@@ -230,7 +230,7 @@ export function NameField({ label, value, onChange, kind = "vm", help, disabled,
   return (
     <div className="field">
       <label>{label}</label>
-      <input type="text" value={value} maxLength={63} disabled={disabled} autoFocus={autoFocus}
+      <input type="text" value={value} maxLength={NAME_MAX[kind]} disabled={disabled} autoFocus={autoFocus}
         aria-invalid={!!problem} className={problem ? "invalid" : undefined} onChange={(e) => onChange(e.target.value)} />
       {problem ? (
         <div className="err">{problem}

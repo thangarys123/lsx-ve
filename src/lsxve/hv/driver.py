@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from typing import Callable, Dict, List, Optional
 
 from ..common import log
+from ..common.validate import file_slug
 from . import domxml
 
 LOG = log.get("lsxve.hv")
@@ -532,7 +533,7 @@ class Hypervisor:
                     disks.append({"path": v.path(), "block": self._pool_is_block(self._pool(d["datastore"])),
                                   "format": info["format"] or "raw", "bus": d["bus"]})
                     continue
-                vol, block, fmt = self._alloc_disk(d["datastore"], f"{spec['name']}_{i}", d["size_gib"],
+                vol, block, fmt = self._alloc_disk(d["datastore"], f"{file_slug(spec['name'])}_{i}", d["size_gib"],
                                                    d.get("provisioning") == "thick", d.get("format"))
                 created.append(vol)
                 disks.append({"path": vol.path(), "block": block, "format": fmt, "bus": d["bus"]})
@@ -986,7 +987,7 @@ class Hypervisor:
                 fmt = domxml.parse_volume(v.XMLDesc(0))["format"] or "raw"
                 path, block = v.path(), self._pool_is_block(self._pool(d["datastore"]))
             else:
-                vol, block, fmt = self._alloc_disk(d["datastore"], f"{dom.name()}_{int(time.time())}_{i}",
+                vol, block, fmt = self._alloc_disk(d["datastore"], f"{file_slug(dom.name())}_{int(time.time())}_{i}",
                                                    d["size_gib"], d.get("provisioning") == "thick", d.get("format"))
                 path = vol.path()
             if d["bus"] == "scsi" and not any(x["bus"] == "scsi" for x in cfg["disks"]):
@@ -1171,7 +1172,7 @@ class Hypervisor:
                 vinfo = domxml.parse_volume(svol.XMLDesc(0))
                 fmt = vinfo["format"] or "raw"
                 ext = "" if block else (".qcow2" if fmt == "qcow2" else ".img")
-                vname = f"{new_name}_{i}{ext}"
+                vname = f"{file_slug(new_name)}_{i}{ext}"
                 _, cap, _ = svol.info()
                 volxml = domxml.build_volume(vname, cap, "" if block else fmt, False)
                 holder: dict = {}

@@ -10,6 +10,21 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.22** (build 20261130-2326): VM names with diacritics.
+
+### Changed
+- **Virtual machine names are display names, as in ESXi**: letters with diacritics, single spaces and
+  `_ . - ( ) + ,` are allowed (up to 80 characters), e.g. `Můj server (Windows 11)`, in the wizard,
+  *Edit settings*, *Clone* and *Import*. Slash, colon, quotes and control characters stay refused.
+  Disk files and exported OVA files on the host get a plain ASCII name derived from the VM name
+  (`Muj-server-Windows-11_0.qcow2`). Snapshot and container names stay plain ASCII (libvirt, LXC
+  and host names).
+
+### Verified
+- Unit tests: names and notes with diacritics, tabs and new lines go through validation and the
+  domain XML unchanged. Web UI (mock): the Czech name is accepted without a hint; real key presses
+  with Czech letters and spaces land in the Notes field.
+
 Update **1.1.21** (build 20261130-2317): VM fixes.
 
 ### Fixed

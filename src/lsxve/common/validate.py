@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 from typing import Any, Iterable, Optional
 
 
@@ -88,6 +89,33 @@ def choice(v: Any, field: str, options: Iterable[str]) -> str:
 
 def name(v: Any, field: str = "name") -> str:
     return string(v, field, 1, 63, RE_NAME)
+
+
+VM_NAME_PUNCT = " _.()+,-"
+
+
+def vm_name(v: Any, field: str = "name") -> str:
+    """A virtual machine name is a display name, as in ESXi: letters of any alphabet (with diacritics),
+    digits, single spaces and _ . ( ) + , - ; at most 80 characters. Nothing that libvirt or a path
+    would treat specially (slash, backslash, colon, quotes, angle brackets, control characters). Disk and export files on the
+    host get an ASCII name from file_slug()."""
+    s = string(v, field, 1, 80)
+    bad = sorted({c for c in s if not (c.isalnum() or c in VM_NAME_PUNCT or unicodedata.category(c).startswith("M"))})
+    if bad:
+        raise ValidationError(field, "must not contain " + " ".join(repr(c) for c in bad))
+    if not s[0].isalnum():
+        raise ValidationError(field, "must start with a letter or a digit")
+    if "  " in s:
+        raise ValidationError(field, "must use single spaces between words")
+    return s
+
+
+def file_slug(name: str, fallback: str = "vm") -> str:
+    """ASCII file-name part for a display name: 'Můj server (1)' -> 'Muj-server-1'."""
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^A-Za-z0-9_.-]+", "-", s)
+    s = re.sub(r"-{2,}", "-", s).strip("-_.")
+    return (s or fallback)[:63]
 
 
 def uuid(v: Any, field: str = "uuid") -> str:

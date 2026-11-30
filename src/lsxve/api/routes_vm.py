@@ -85,7 +85,7 @@ def validate_spec(body: dict) -> dict:
     mem = hardware.memory_info()
     max_mem = max(1024, mem["total"] // (1024 * 1024)) if mem["total"] else 1024 * 1024
     spec = {
-        "name": v.name(v.require(body, "name")),
+        "name": v.vm_name(v.require(body, "name")),
         "description": v.text(body.get("description", ""), "description", 1000),
         "os_type": v.choice(body.get("os_type", "linux"), "os_type", domxml.OS_TYPES),
         "os_variant": v.string(body.get("os_variant", ""), "os_variant", 0, 64),
@@ -163,7 +163,7 @@ def register(ctx: Ctx) -> None:
         b = req.json()
         ch: dict = {}
         if "name" in b:
-            ch["name"] = v.name(b["name"])
+            ch["name"] = v.vm_name(b["name"])
         if "vcpus" in b:
             ch["vcpus"] = v.integer(b["vcpus"], "vcpus", 1, max(1, hardware.cpu_info()["threads"]))
         if "memory_mib" in b:
@@ -460,7 +460,8 @@ def register(ctx: Ctx) -> None:
         if vm["state"] != "shutoff":
             raise HTTPError(409, "Power off the virtual machine before exporting it")
         out_dir = await ctx.run(hv.pool_dir, ds)
-        ova = f"{vm['name']}.ova"
+        base = v.file_slug(vm["name"])
+        ova = f"{base}.ova"
         vols = {x["name"] for x in await ctx.run(hv.list_volumes, ds)}
         if ova in vols:
             raise HTTPError(409, f"{ova} already exists in {ds}; delete it first")
@@ -473,15 +474,15 @@ def register(ctx: Ctx) -> None:
                 disks = [d for d in vm["hardware"]["disks"] if d.get("path")]
                 for i, d in enumerate(disks):
                     tc.progress(5 + 70 * i // max(1, len(disks)), f"Converting disk {i + 1} of {len(disks)} to VMDK")
-                    dst = f"{out_dir.rstrip('/')}/export-{tag}-{vm['name']}-disk{i + 1}.vmdk"
+                    dst = f"{out_dir.rstrip('/')}/export-{tag}-{base}-disk{i + 1}.vmdk"
                     r = ctx.agent.call("vmio.convert", timeout=6 * 3600, src=d["path"], dst=dst, dst_format="vmdk",
                                        stream_optimized=True)
                     temp.append(dst)
-                    files.append({"file": f"{vm['name']}-disk{i + 1}.vmdk", "size": r["size"],
+                    files.append({"file": f"{base}-disk{i + 1}.vmdk", "size": r["size"],
                                   "capacity": d.get("capacity") or r.get("virtual_size") or 0})
                 tc.progress(80, "Writing the OVA")
                 text = ovf.build(vm, files)
-                res = ctx.agent.call("vmio.pack_ova", timeout=6 * 3600, ovf_text=text, ovf_name=f"{vm['name']}.ovf",
+                res = ctx.agent.call("vmio.pack_ova", timeout=6 * 3600, ovf_text=text, ovf_name=f"{base}.ovf",
                                      disks=temp, out=f"{out_dir.rstrip('/')}/{ova}")
             finally:
                 if temp:
@@ -501,7 +502,7 @@ def register(ctx: Ctx) -> None:
     async def clone(req: Request) -> Response:
         uuid = v.uuid(req.params["uuid"])
         b = req.json()
-        name = v.name(v.require(b, "name"))
+        name = v.vm_name(v.require(b, "name"))
         as_template = v.boolean(b.get("template", False), "template")
         power_on = v.boolean(b.get("power_on", False), "power_on")
         if power_on:

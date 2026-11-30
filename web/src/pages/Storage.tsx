@@ -477,7 +477,7 @@ export function ImportVm({ pool, file, pools, onClose }: { pool: string; file: s
         <div className="small muted">{d.kind === "ovf" ? `OVF descriptor: ${d.disks.length} disk(s), ${d.nics?.length ?? 0} network adapter(s)${d.os_label ? `, guest OS "${d.os_label}"` : ""}.` : `Disk image (${d.disks[0]?.format ?? "unknown"} format).`}
           {" "}Disks are converted to qcow2 ({bytes(need)} provisioned) — the source file is not modified.</div>
         <div className="grid c2">
-          <NameField label="VM name" value={f.name} onChange={(v) => set({ name: v })} />
+          <NameField label="VM name" kind="vmname" value={f.name} onChange={(v) => set({ name: v })} />
           <Field label="Target datastore" error={tgt && need > tgt.available ? "Not enough free space for thick disks (thin qcow2 usually needs much less)" : null}>
             <select value={f.target_datastore} onChange={(e) => set({ target_datastore: e.target.value })}>{targets.map((p) => <option key={p.name} value={p.name}>{p.name} ({bytes(p.available)} free)</option>)}</select>
           </Field>

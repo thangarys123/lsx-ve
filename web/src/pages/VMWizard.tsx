@@ -141,7 +141,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
           {step === 0 && (
             <div className="form">
               <h3>Name and guest operating system</h3>
-              <NameField label="Virtual machine name" autoFocus value={name} onChange={setName} />
+              <NameField label="Virtual machine name" kind="vmname" autoFocus value={name} onChange={setName} />
               <Field label="Guest operating system" help="Sets the device models (disk controller, network adapter, clock, display) and recommended CPU, memory, disk and firmware. You can change every value in the next steps.">
                 <select value={osId} onChange={(e) => pickOs(e.target.value)}>
                   <option value="" disabled>Select the guest operating system…</option>

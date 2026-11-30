@@ -95,26 +95,38 @@ export const OS_LABEL: Record<string, string> = {
   other: "Other",
 };
 
-/* Names of VMs, snapshots and containers become file and libvirt / LXC names on the host: plain ASCII
-   only (the API checks the same: common/validate.py RE_NAME, ct/lxc.py RE_CT). nameProblem says what is
-   wrong while the user types; suggestName turns "Můj server 1" into "Muj-server-1". */
-export type NameKind = "vm" | "ct";
-const NAME_CHARS: Record<NameKind, RegExp> = { vm: /^[A-Za-z0-9_.-]$/, ct: /^[A-Za-z0-9-]$/ };
-const NAME_ALLOWED: Record<NameKind, string> = { vm: "letters, digits, '-', '_' and '.'", ct: "letters, digits and '-'" };
+/* Names. A virtual machine name ("vmname") is a display name like in ESXi: letters with diacritics,
+   spaces and ( ) + , are fine; the host derives plain ASCII file names for its disks (common/validate.py
+   vm_name / file_slug). Snapshot ("vm") and container ("ct") names become libvirt / LXC / host names:
+   plain ASCII only (validate.py RE_NAME, ct/lxc.py RE_CT). nameProblem says what is wrong while the
+   user types; suggestName turns "Můj server 1" into "Muj-server-1". */
+export type NameKind = "vmname" | "vm" | "ct";
+const NAME_CHARS: Record<NameKind, RegExp> = { vmname: /^[\p{L}\p{M}\p{N} _.()+,-]$/u, vm: /^[A-Za-z0-9_.-]$/, ct: /^[A-Za-z0-9-]$/ };
+const NAME_ALLOWED: Record<NameKind, string> = {
+  vmname: "letters (also with diacritics), digits, spaces and _ . - ( ) + ,",
+  vm: "letters, digits, '-', '_' and '.'", ct: "letters, digits and '-'",
+};
+export const NAME_MAX: Record<NameKind, number> = { vmname: 80, vm: 63, ct: 63 };
 
 export function nameProblem(v: string, kind: NameKind = "vm"): string | null {
   if (!v) return null;
   const allowed = NAME_ALLOWED[kind];
-  if (/\s/.test(v)) return `Spaces are not allowed — use '-' instead. Allowed: ${allowed}.`;
-  if (/[^\x00-\x7f]/.test(v)) return `Letters with diacritics (á, č, ř, ž …) and other special letters are not allowed — use plain letters. Allowed: ${allowed}.`;
+  if (kind !== "vmname") {
+    if (/\s/.test(v)) return `Spaces are not allowed — use '-' instead. Allowed: ${allowed}.`;
+    if (/[^\x00-\x7f]/.test(v)) return `Letters with diacritics (á, č, ř, ž …) and other special letters are not allowed — use plain letters. Allowed: ${allowed}.`;
+  }
   const bad = Array.from(new Set(Array.from(v).filter((c) => !NAME_CHARS[kind].test(c))));
-  if (bad.length) return `Not allowed: ${bad.map((c) => `'${c}'`).join(" ")}. Allowed: ${allowed}.`;
-  if (!/^[A-Za-z0-9]/.test(v)) return "The name must start with a letter or a digit.";
-  if (v.length > 63) return "At most 63 characters.";
+  if (bad.length) return `Not allowed: ${bad.map((c) => (c.trim() ? `'${c}'` : "tab / line break")).join(" ")}. Allowed: ${allowed}.`;
+  if (!/^[\p{L}\p{N}]/u.test(v)) return "The name must start with a letter or a digit.";
+  if (kind === "vmname" && /\s$/.test(v)) return "The name must not end with a space.";
+  if (kind === "vmname" && /\s{2}/.test(v)) return "Use single spaces between words.";
+  if (v.length > NAME_MAX[kind]) return `At most ${NAME_MAX[kind]} characters.`;
   return null;
 }
 
 export function suggestName(v: string, kind: NameKind = "vm"): string {
+  if (kind === "vmname") return v.replace(/\s+/g, " ").split("").filter((c) => NAME_CHARS.vmname.test(c)).join("")
+    .replace(/^[^\p{L}\p{N}]+/u, "").trim().slice(0, NAME_MAX.vmname);
   const s = v.normalize("NFD").replace(/[̀-ͯ]/g, "")       // á -> a, č -> c
     .replace(/[łŁ]/g, (c) => (c === "ł" ? "l" : "L")).replace(/ß/g, "ss")
     .replace(/\s+/g, "-")

@@ -233,6 +233,23 @@ class DomainXml(unittest.TestCase):
         with self.assertRaises(v.ValidationError):
             validate_spec({"name": "../etc", "vcpus": 1, "memory_mib": 512})
 
+    def test_display_names_and_notes_with_diacritics(self):
+        """VM names are display names (spaces, diacritics); disk files get an ASCII slug; notes keep any text."""
+        from lsxve.api.routes_vm import validate_spec
+        name, notes = "Můj server (Windows 11)", "Poznámka: řeší DNS & DHCP <lab>\nDruhý řádek\tžluťoučký kůň"
+        spec = validate_spec({"name": name, "description": notes, "vcpus": 1, "memory_mib": 1024})
+        self.assertEqual(spec["name"], name)
+        self.assertEqual(v.file_slug(name), "Muj-server-Windows-11")
+        self.assertEqual(v.file_slug("Žluť"), "Zlut")
+        self.assertEqual(v.file_slug("ŘŘŘ (((")[:3], "RRR")
+        self.assertEqual(v.file_slug("中文"), "vm")
+        for bad in ("a/b", "x:y", "a  b", "-x", 'say "hi"', "a\nb", "x" * 81):
+            with self.assertRaises(v.ValidationError):
+                v.vm_name(bad)
+        info = domxml.parse_domain(domxml.tostring(domxml.build_domain(spec, "kvm", [], None, False, "admin")))
+        self.assertEqual(info["name"], name)
+        self.assertEqual(info["description"], notes)
+
     def test_finish_install_ejects_iso_and_boots_disk(self):
         """After the guest OS is installed: ISO out of the drive, hard disk first, marker gone."""
         import types

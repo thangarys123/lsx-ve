@@ -601,7 +601,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
       <div className="grid c2">
         <Panel title="General">
           <div className="form">
-            <NameField label="Name" value={name} onChange={setName} disabled={running || vm.snapshots.length > 0}
+            <NameField label="Name" kind="vmname" value={name} onChange={setName} disabled={running || vm.snapshots.length > 0}
               help={running ? "Power off the VM to rename it." : vm.snapshots.length ? "VMs with snapshots cannot be renamed." : undefined} />
             <Field label="Guest operating system" help="Changing the family switches device models for new disks and adapters; existing devices are kept.">
               <select value={(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? osVariant : "__custom"}

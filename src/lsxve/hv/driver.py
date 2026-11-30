@@ -523,6 +523,9 @@ class Hypervisor:
             raise HypervisorError("Secure Boot firmware is not available on this host")
         if spec.get("hostdevs"):
             self._check_hostdev_plan([], [], spec["hostdevs"], False)
+            from ..host import vbios
+            spec = {**spec, "hostdevs": [{**h, "rom_path": vbios.rom_path(h["rom"])} if h.get("rom") else h
+                                         for h in spec["hostdevs"]]}
         cdrom_path = None
         if spec.get("iso"):
             cdrom_path = self.media_path(spec["iso"])
@@ -755,6 +758,18 @@ class Hypervisor:
                            "(the guest needs the virtio-scsi driver to see it)", "target": tgt, "connected": True}
 
     # -- host devices (passthrough) ---------------------------------------
+    def vbios_users(self) -> Dict[str, List[str]]:
+        """VBIOS file name -> VMs whose GPU uses it."""
+        users: Dict[str, List[str]] = {}
+        for d in self.conn().listAllDomains(0):
+            try:
+                for h in domxml.parse_domain(self._xml(d, inactive=d.isPersistent()))["hostdevs"]:
+                    if h.get("rom"):
+                        users.setdefault(h["rom"], []).append(d.name())
+            except libvirt.libvirtError:
+                continue
+        return users
+
     def _name_hostdevs(self, devs: List[dict]) -> List[dict]:
         """Passed-through devices with the names the host knows them by (GPU, audio, USB stick ...)."""
         if not devs:
@@ -769,7 +784,9 @@ class Hypervisor:
                 if cap.get("type") == "pci":
                     addr = "%04x:%02x:%02x.%x" % tuple(int(cap.findtext(k) or "0") for k in ("domain", "bus", "slot", "function"))
                     names[f"pci:{addr}"] = {"name": f"{cap.findtext('vendor') or ''} {cap.findtext('product') or ''}".strip(),
-                                            "gpu": (cap.findtext("class") or "").lower().startswith("0x03")}
+                                            "gpu": (cap.findtext("class") or "").lower().startswith("0x03"),
+                                            "ids": ((cap.find("vendor").get("id", "")[2:] if cap.find("vendor") is not None else "") + ":" +
+                                                    (cap.find("product").get("id", "")[2:] if cap.find("product") is not None else "")).lower()}
                 elif cap.get("type") == "usb_device" and cap.find("vendor") is not None and cap.find("product") is not None:
                     vid = cap.find("vendor").get("id", "0x0")[2:].lower().zfill(4)
                     pid = cap.find("product").get("id", "0x0")[2:].lower().zfill(4)
@@ -778,6 +795,7 @@ class Hypervisor:
         except libvirt.libvirtError:
             pass
         return [{**h, "name": names.get(h["id"], {}).get("name") or None, "gpu": names.get(h["id"], {}).get("gpu", False),
+                 "ids": names.get(h["id"], {}).get("ids"),
                  "present": h["id"] in names} for h in devs]
 
     @staticmethod
@@ -829,6 +847,8 @@ class Hypervisor:
                 pclass = cap.findtext("class") or ""
                 pci.append({"id": f"pci:{addr}", "address": addr, "vendor": cap.findtext("vendor") or "",
                             "product": cap.findtext("product") or "", "class": pclass,
+                            "vendor_id": (cap.find("vendor").get("id", "") if cap.find("vendor") is not None else "")[2:].lower(),
+                            "product_id": (cap.find("product").get("id", "") if cap.find("product") is not None else "")[2:].lower(),
                             "gpu": pclass.lower().startswith("0x03"),
                             "driver": r.findtext("driver/name") or "",
                             "iommu_group": int(grp.get("number")) if grp is not None else None,
@@ -875,6 +895,14 @@ class Hypervisor:
         live_now = domxml.parse_domain(self._xml(dom)) if running else cur
         if changes.get("add_hostdevs"):
             self._check_hostdev_plan(cur["hostdevs"], changes.get("remove_hostdevs", []), changes["add_hostdevs"], running)
+        if changes.get("hostdev_roms"):
+            from ..host import vbios
+            if running:
+                raise Conflict("Power off the VM to change the video BIOS of a GPU")
+            for x in changes["hostdev_roms"]:
+                if not domxml.set_hostdev_rom(root, x["address"], vbios.rom_path(x["rom"]) if x["rom"] else None):
+                    raise NotFound(f"PCI device {x['address']} is not passed through to this VM")
+                notes.append(f"PCI device {x['address']} uses " + (f"the video BIOS file {x['rom']}" if x["rom"] else "its own ROM"))
         if "sound" in changes:
             domxml.set_sound(root, changes["sound"])
             if running and changes["sound"] != live_now["sound"]:
@@ -1029,8 +1057,11 @@ class Hypervisor:
                 raise NotFound(f"Device {hid} is not attached")
             if running and h["type"] == "pci":
                 raise Conflict("Power off the VM to remove a PCI device")
-            dom.detachDeviceFlags(domxml.tostring(domxml.build_hostdev(h)), live_flag)
+            dom.detachDeviceFlags(domxml.tostring(domxml.build_hostdev({k: x for k, x in h.items() if k != "rom_path"})), live_flag)
         for h in changes.get("add_hostdevs", []):
+            if h.get("rom"):
+                from ..host import vbios
+                h = {**h, "rom_path": vbios.rom_path(h["rom"])}
             if h["type"] == "usb" and not domxml.parse_domain(self._xml(dom, inactive=True))["usb_controllers"]:
                 # imported VMs may come without one; USB passthrough needs a USB 3 (xHCI) controller
                 dom.attachDeviceFlags(domxml.tostring(ET.Element("controller", {"type": "usb", "model": "qemu-xhci",

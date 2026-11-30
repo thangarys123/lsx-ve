@@ -10,6 +10,31 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+Release **1.2.0** (build 20261201-0031), published as an update for installed hosts. Highlights of the 1.1.x
+updates below: GPU / PCI / USB passthrough with a custom VBIOS, a host CD/DVD drive as VM media, VM
+sound in the web console, VM names with spaces and diacritics, per-thread CPU usage in the CPU chart,
+the Windows-Update-style Update page with daily update checks, resizable Navigator and Recent tasks.
+
+### Added
+- **Custom VBIOS for GPU passthrough**: in *Edit settings > Passthrough devices* every GPU (already
+  passed through or just added) has a *VBIOS* choice: the card's own ROM (default), a stored ROM file,
+  or *Upload VBIOS file…*. The upload is checked to be a PCI option ROM (55 AA signature and PCIR
+  structure) of at most 2 MiB; a header in front of the ROM, as in NVIDIA dumps from GPU-Z / nvflash,
+  is removed. The page shows the ROM's PCI vendor:device and image types (x86 BIOS, UEFI) and marks a
+  ROM made for another card model. The VM gets it as `<hostdev><rom file=…/>`; changes need the VM
+  powered off. Files are kept in `/var/lib/lsxve/vbios` (written by the agent, SELinux type
+  `virt_content_t` with a persistent file-context rule); a file used by a VM cannot be deleted
+  (API `GET/POST /api/v1/vbios`, `DELETE /api/v1/vbios/{name}`).
+- The VM summary shows the VBIOS file of a passed-through GPU.
+
+### Verified
+- Unit tests: ROM detection (vendor/device, BIOS + UEFI images), a GPU-Z style header cut off, files
+  that are not ROMs refused, file names checked, storing and listing, `<rom file>` built, parsed, set
+  and removed. Web UI (mock): a GPU added, a dump with a 1 KiB header uploaded and cut, the ROM picked
+  and sent with the GPU in the save request. **Not tested with a real GPU.**
+
 Update **1.1.27** (build 20261201-0001): VM sound in the web console.
 
 ### Added

@@ -47,7 +47,7 @@ REQUIRED: Dict[str, str] = {
     "modprobe": "KVM module", "dmidecode": "hardware inventory", "lspci": "PCI devices",
     "openssl": "TLS certificate", "chpasswd": "root password", "tuned-adm": "power policy",
     "snmpd": "SNMP agent", "rsyslogd": "remote syslog, LSX-VE logs", "logrotate": "log rotation",
-    "restorecon": "SELinux labels", "semanage": "SELinux file contexts", "sestatus": "SELinux status",
+    "restorecon": "SELinux labels", "chcon": "SELinux label of VBIOS files (coreutils)", "semanage": "SELinux file contexts", "sestatus": "SELinux status",
     "rpm": "support bundle", "setsid": "agent", "sync": "power operations", "chown": "first boot",
     "sshd": "SSH",
     # install script (%post) and units

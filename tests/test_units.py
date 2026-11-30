@@ -304,6 +304,58 @@ class DomainXml(unittest.TestCase):
         self.assertIn("<graphics", xml)
         self.assertFalse(domxml.parse_domain(xml)["sound"])
 
+    def test_vbios_rom_files(self):
+        """VBIOS: a PCI option ROM is recognised (vendor/device, BIOS + UEFI images), a dump with a header in
+        front (nvflash / GPU-Z) is cut to the ROM, other files are refused; the ROM goes into <hostdev><rom>."""
+        import base64, struct, tempfile
+        import xml.etree.ElementTree as ET
+        from unittest import mock
+        from pathlib import Path
+        from lsxve.host import vbios
+
+        def image(vendor, device, code, last, blocks=1):
+            b = bytearray(512 * blocks)
+            b[0:2] = b"\x55\xaa"
+            b[2] = blocks
+            struct.pack_into("<H", b, 0x18, 0x20)
+            b[0x20:0x24] = b"PCIR"
+            struct.pack_into("<HH", b, 0x24, vendor, device)
+            struct.pack_into("<H", b, 0x30, blocks)
+            b[0x34] = code
+            b[0x35] = 0x80 if last else 0
+            return bytes(b)
+        rom = image(0x10de, 0x2484, 0, False, 2) + image(0x10de, 0x2484, 3, True)
+        info = vbios.inspect(rom)
+        self.assertEqual((info["offset"], info["vendor"], info["device"], info["size"]), (0, "10de", "2484", 1536))
+        self.assertEqual(info["types"], ["UEFI", "x86 BIOS"])
+        dumped = b"NVGI" + b"\x00" * 0x3fc + b"\x55\xaa junk" + rom + b"\xff" * 300   # header + false 55AA + trailing fill
+        self.assertEqual(vbios.inspect(dumped)["offset"], 0x400 + 7)
+        for bad in (b"MZ" + b"\x00" * 1000, b"\x55\xaa" + b"\x00" * 100, b"\x00" * (3 * 1024 * 1024)):
+            with self.assertRaises(v.ValidationError):
+                vbios.inspect(bad)
+        for bad in ("../x.rom", "x.bin", "a b.rom", ".rom"):
+            with self.assertRaises(v.ValidationError):
+                vbios.check_name(bad)
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(vbios, "VBIOS_DIR", Path(td)), \
+                mock.patch.object(vbios, "_label", lambda p: None), mock.patch.object(vbios, "_persist_label", lambda: None):
+            res = vbios.store("rtx3070.rom", base64.b64encode(dumped).decode())
+            self.assertEqual(res["stripped"], 0x407)
+            self.assertEqual((Path(td) / "rtx3070.rom").read_bytes(), rom)          # header and fill removed
+            self.assertEqual(vbios.list_roms()[0]["device"], "2484")
+            self.assertEqual(vbios.rom_path("rtx3070.rom"), str(Path(td) / "rtx3070.rom"))
+            with self.assertRaises(v.ValidationError):
+                vbios.rom_path("other.rom")
+        el = domxml.build_hostdev({"type": "pci", "address": "0000:01:00.0", "rom_path": "/var/lib/lsxve/vbios/rtx3070.rom"})
+        h = domxml._parse_hostdev(el)
+        self.assertEqual((h["rom"], h["id"]), ("rtx3070.rom", "pci:0000:01:00.0"))
+        root = ET.fromstring("<domain><devices/></domain>")
+        root.find("devices").append(domxml.build_hostdev({"type": "pci", "address": "0000:01:00.0"}))
+        self.assertTrue(domxml.set_hostdev_rom(root, "0000:01:00.0", "/var/lib/lsxve/vbios/a.rom"))
+        self.assertEqual(root.find("devices/hostdev/rom").get("file"), "/var/lib/lsxve/vbios/a.rom")
+        self.assertTrue(domxml.set_hostdev_rom(root, "0000:01:00.0", None))
+        self.assertIsNone(root.find("devices/hostdev/rom"))
+        self.assertFalse(domxml.set_hostdev_rom(root, "0000:02:00.0", None))
+
     def test_hostdev_plan_needs_whole_iommu_group(self):
         from unittest import mock
         from lsxve.hv import driver

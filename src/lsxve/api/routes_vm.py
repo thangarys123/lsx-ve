@@ -9,7 +9,7 @@ import secrets
 import time
 
 from ..common import config, security, validate as v
-from ..host import hardware
+from ..host import hardware, vbios
 from ..hv import domxml, oscatalog, ovf
 from .context import Ctx, handler
 from .httpd import HTTPError, Request, Response, WebSocket, json_response
@@ -59,7 +59,10 @@ def _hostdev(x, field):
         raise v.ValidationError(field, "must be an object")
     t = v.choice(x.get("type"), f"{field}.type", ("pci", "usb"))
     if t == "pci":
-        return {"type": "pci", "address": v.string(str(x.get("address", "")).lower(), f"{field}.address", 12, 12, RE_PCI)}
+        out = {"type": "pci", "address": v.string(str(x.get("address", "")).lower(), f"{field}.address", 12, 12, RE_PCI)}
+        if x.get("rom"):
+            out["rom"] = vbios.check_name(x["rom"])
+        return out
     return {"type": "usb", "vendor": v.string(str(x.get("vendor", "")).lower(), f"{field}.vendor", 4, 4, RE_USBID),
             "product": v.string(str(x.get("product", "")).lower(), f"{field}.product", 4, 4, RE_USBID)}
 
@@ -76,6 +79,8 @@ def _media(x, field):
 
 def _check_hostdevs(devs):
     for h in devs:
+        if h.get("rom"):
+            vbios.rom_path(h["rom"])
         if h["type"] == "pci":
             why = hardware.pci_passthrough_blocker(h["address"])
             if why:
@@ -250,6 +255,16 @@ def register(ctx: Ctx) -> None:
         if "add_hostdevs" in b:
             ch["add_hostdevs"] = v.list_of(b["add_hostdevs"], "add_hostdevs", _hostdev, 8)
             await ctx.run(_check_hostdevs, ch["add_hostdevs"])
+        if "hostdev_roms" in b:
+            def hr(x, f):
+                if not isinstance(x, dict):
+                    raise v.ValidationError(f, "must be an object")
+                return {"address": v.string(str(x.get("address", "")).lower(), f + ".address", 12, 12, RE_PCI),
+                        "rom": vbios.check_name(x["rom"]) if x.get("rom") else None}
+            ch["hostdev_roms"] = v.list_of(b["hostdev_roms"], "hostdev_roms", hr, 8)
+            for x in ch["hostdev_roms"]:
+                if x["rom"]:
+                    await ctx.run(vbios.rom_path, x["rom"])
         if "remove_hostdevs" in b:
             ch["remove_hostdevs"] = v.list_of(b["remove_hostdevs"], "remove_hostdevs",
                                               lambda x, f: v.string(x, f, 8, 20, re.compile(r"^(pci|usb):[0-9a-f:.]+$")), 8)
@@ -356,6 +371,37 @@ def register(ctx: Ctx) -> None:
             out["iommu"] = hardware.iommu_enabled()
             return out
         return json_response(await ctx.run(collect))
+
+    # -- custom video BIOS files for GPU passthrough ----------------------
+    @handler
+    async def vbios_list(req: Request) -> Response:
+        def collect():
+            roms = vbios.list_roms()
+            users = hv.vbios_users()
+            for x in roms:
+                x["used_by"] = users.get(x["name"], [])
+            return roms
+        return json_response(await ctx.run(collect))
+
+    @handler
+    async def vbios_upload(req: Request) -> Response:
+        b = req.json()
+        name = vbios.check_name(v.require(b, "name"))
+        data = v.string(v.require(b, "data"), "data", 4, 3 * 1024 * 1024, strip=False)
+        res = await ctx.run(ctx.agent.call, "vbios.store", timeout=60, name=name, data_b64=data)
+        ctx.audit(req, "vm.vbios.upload", name, "success", vendor=res.get("vendor"), device=res.get("device"),
+                  size=res.get("size"), stripped=res.get("stripped"))
+        return json_response(res)
+
+    @handler
+    async def vbios_delete(req: Request) -> Response:
+        name = vbios.check_name(req.params["name"])
+        users = await ctx.run(hv.vbios_users)
+        if users.get(name):
+            raise HTTPError(409, f"VBIOS file {name} is used by {', '.join(users[name])}", "in_use")
+        res = await ctx.run(ctx.agent.call, "vbios.delete", timeout=30, name=name)
+        ctx.audit(req, "vm.vbios.delete", name, "success")
+        return json_response(res)
 
     @handler
     async def vm_metrics(req: Request) -> Response:
@@ -647,6 +693,9 @@ def register(ctx: Ctx) -> None:
 
     r.add("GET", "/api/v1/hypervisor", hypervisor_info, "vm.view")
     r.add("GET", "/api/v1/host-devices", host_devices, "vm.view")
+    r.add("GET", "/api/v1/vbios", vbios_list, "vm.view")
+    r.add("POST", "/api/v1/vbios", vbios_upload, "vm.manage", max_body=4 * 1024 * 1024)
+    r.add("DELETE", "/api/v1/vbios/{name}", vbios_delete, "vm.manage")
     r.add("POST", "/api/v1/vms/import/inspect", import_inspect, "vm.manage")
     r.add("POST", "/api/v1/vms/import", import_vm, "vm.manage")
     r.add("POST", "/api/v1/vms/{uuid}/export", export_vm, "vm.manage")

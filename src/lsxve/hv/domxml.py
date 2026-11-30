@@ -6,6 +6,7 @@ string interpolation of user input.
 """
 from __future__ import annotations
 
+import os
 import secrets
 import string
 import xml.etree.ElementTree as ET
@@ -590,7 +591,22 @@ def build_hostdev(h: dict) -> ET.Element:
     else:
         _sub(src, "vendor", id=f"0x{h['vendor']}")
         _sub(src, "product", id=f"0x{h['product']}")
+    if h["type"] == "pci" and h.get("rom_path"):
+        _sub(el, "rom", file=h["rom_path"])        # custom VBIOS instead of the card's own ROM
     return el
+
+
+def set_hostdev_rom(root: ET.Element, address: str, rom_path: Optional[str]) -> bool:
+    """Give the PCI hostdev at address a custom ROM file (None: the card's own ROM). False if not found."""
+    for el in root.findall("devices/hostdev"):
+        h = _parse_hostdev(el)
+        if h and h["type"] == "pci" and h["address"] == address:
+            for r in el.findall("rom"):
+                el.remove(r)
+            if rom_path:
+                ET.SubElement(el, "rom", {"file": rom_path})
+            return True
+    return False
 
 
 def _parse_hostdev(el: ET.Element) -> Optional[dict]:
@@ -611,6 +627,10 @@ def _parse_hostdev(el: ET.Element) -> Optional[dict]:
     except (AttributeError, TypeError, ValueError):
         return None
     h["id"] = hostdev_id(h)
+    rom = el.find("rom")
+    if h["type"] == "pci" and rom is not None and rom.get("file"):
+        h["rom_path"] = rom.get("file")
+        h["rom"] = os.path.basename(rom.get("file"))
     return h
 
 

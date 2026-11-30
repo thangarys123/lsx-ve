@@ -24,7 +24,7 @@ from .. import __version__
 from ..common import config, log, proc
 from ..common.validate import ValidationError
 from ..ct import lxc
-from ..host import hostcfg, mgmtbridge, ops, rpms, updater, vmio, vswitch
+from ..host import hostcfg, mgmtbridge, ops, rpms, updater, vbios, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
 
@@ -65,6 +65,8 @@ OPS = {
     "vmio.convert": vmio.convert,
     "vmio.pack_ova": vmio.pack_ova,
     "vmio.cleanup": vmio.cleanup,
+    "vbios.store": vbios.store,
+    "vbios.delete": vbios.delete,
     "host.get_syslog": hostcfg.get_syslog,
     "host.set_syslog": hostcfg.set_syslog,
     "host.get_snmp": hostcfg.get_snmp,
@@ -114,7 +116,7 @@ def _ct_lock(name) -> threading.Lock:
         return _ct_locks.setdefault(str(name), threading.Lock())
 
 # operations that change state are logged at info level with their (non-secret) args
-_SECRET_ARGS = {"password", "root_password", "community"}
+_SECRET_ARGS = {"password", "root_password", "community", "data_b64"}   # data_b64: a VBIOS file, kept out of the log
 _lock = threading.Lock()  # serialise mutating operations
 
 
@@ -141,7 +143,7 @@ class Handler(socketserver.StreamRequestHandler):
             LOG.warning("rejected agent connection from uid %s pid %s", uid, pid)
             return
         for raw in self.rfile:
-            if len(raw) > 1024 * 1024:
+            if len(raw) > 4 * 1024 * 1024:     # a VBIOS file (base64, up to 2 MiB) is the largest request
                 break
             req = {}
             try:

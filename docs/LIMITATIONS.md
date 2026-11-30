@@ -36,8 +36,9 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   are refused. A device whose IOMMU group holds other devices the host still drives is refused until
   those are added too (a GPU is added together with its audio / USB-C functions). The primary display
   adapter of the host cannot be passed through, so a host with a single GPU cannot give it to a VM.
-  GPU passthrough is not tested on real hardware yet: vendor reset bugs (some AMD cards), ROM files
-  and a GPU as the VM's only display are not handled. USB devices are matched by vendor:product ID;
+  GPU passthrough is not tested on real hardware yet: vendor reset bugs (some AMD cards) and a GPU as
+  the VM's only display are not handled. A custom VBIOS file is only checked for the option ROM format,
+  not whether it really works on the card: use a ROM of the same card model. USB devices are matched by vendor:product ID;
   of two identical devices the host passes the first one it finds.
 * A host CD/DVD drive (`/dev/srN`) is given to one VM at a time; the disc is changed on the host.
 * VM sound plays only in the web console (QEMU's VNC audio over a second console connection, 16-bit

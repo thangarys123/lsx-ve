@@ -227,7 +227,7 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           </HwRow>)}
           {hw.cdroms.map((c: any, i: number) => <HwRow key={c.target} label={`CD/DVD drive ${i + 1}`}>{(c.path || "").includes("lsx-ve-guest-tools") ? "LSX-VE Guest Tools (connected)" : c.host_drive ? `Host CD/DVD drive /dev/${c.host_drive} (connected)` : c.iso ? `${c.iso} (connected)` : <span className="muted">empty</span>}{vm.install_media && c.path === vm.install_media && <div className="small muted">ejected automatically once the guest OS is installed; the VM then boots from its hard disk</div>}</HwRow>)}
           {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={h.gpu ? "GPU (passthrough)" : `${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}>
-            {h.name && <>{h.name} · </>}<span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>{h.present === false ? <span className="muted"> (not present on the host)</span> : " (passthrough)"}
+            {h.name && <>{h.name} · </>}<span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>{h.present === false ? <span className="muted"> (not present on the host)</span> : " (passthrough)"}{h.rom && <span className="muted"> · VBIOS {h.rom}</span>}
           </HwRow>)}
           {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
           {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}
@@ -544,13 +544,50 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
   const [aus, setAus] = useState<any>({ enabled: !!ac.enabled, order: ac.order || 0, start_delay: ac.start_delay ?? -1, stop_delay: ac.stop_delay ?? -1, stop_action: ac.stop_action || "", wait_heartbeat: !!ac.wait_heartbeat });
   const devs = useAsync(() => api.get("/api/v1/host-devices").catch(() => ({ pci: [], usb: [], iommu: false })));
   const [hideHv, setHideHv] = useState(!!vm.hide_hypervisor);
+  const roms = useAsync<any[]>(() => api.get<any[]>("/api/v1/vbios").catch(() => []));
+  const [romEdits, setRomEdits] = useState<Record<string, string>>({});
+  const romOf = (h: any) => romEdits[h.address] ?? h.rom ?? "";
+  const uploadRom = async (file: File, onDone: (name: string) => void) => {
+    if (file.size > 2 * 1024 * 1024) { await run(async () => { throw new Error(`${file.name} is larger than 2 MiB; a video BIOS is usually 64 KiB - 1 MiB`); }); return; }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const name = (file.name.replace(/\.[^.]*$/, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 56).replace(/[-_.]+$/, "") || "vbios") + ".rom";
+    const r = await run(() => api.post<any>("/api/v1/vbios", { name, data: btoa(bin) }));
+    if (!r) return;
+    setRomInfo(`${r.name}: PCI ${r.vendor}:${r.device}, ${r.types.join(" + ")}, ${Math.round(r.size / 1024)} KiB${r.stripped ? ` (a ${r.stripped}-byte header in front of the ROM was removed)` : ""}`);
+    roms.reload();
+    onDone(r.name);
+  };
+  const [romInfo, setRomInfo] = useState("");
+  const romPicker = (current: string, ids: string | undefined, onChange: (v: string) => void) => {
+    const sel = (roms.data ?? []).find((x: any) => x.name === current);
+    const mismatch = sel && ids && sel.vendor && `${sel.vendor}:${sel.device}` !== ids;
+    return (
+      <span className="row" style={{ gap: 6 }}>
+        <select value={current} disabled={running} style={{ width: 210 }} title={running ? "Power off the VM to change the video BIOS" : "Video BIOS (option ROM) the VM gets for this card"}
+          onChange={(e) => {
+            if (e.target.value !== "__upload") { onChange(e.target.value); return; }
+            const inp = document.createElement("input");
+            inp.type = "file"; inp.accept = ".rom,.bin,application/octet-stream";
+            inp.onchange = () => inp.files?.[0] && uploadRom(inp.files[0], onChange);
+            inp.click();
+          }}>
+          <option value="">VBIOS: the card's own ROM</option>
+          {(roms.data ?? []).map((x: any) => <option key={x.name} value={x.name} disabled={x.invalid}>VBIOS: {x.name}{x.vendor ? ` (${x.vendor}:${x.device})` : " (invalid)"}</option>)}
+          <option value="__upload">Upload VBIOS file…</option>
+        </select>
+        {mismatch && <span className="badge amber" title={`The ROM is for PCI ${sel.vendor}:${sel.device}, the card is ${ids}`}>other card</span>}
+      </span>
+    );
+  };
   const pciList: any[] = (devs.data?.pci ?? []).filter((d: any) => !String(d.class).toLowerCase().startsWith("0x06"));
   const pciName = (addr?: string) => { const d = pciList.find((x: any) => x.address === addr); return d ? `${d.vendor} ${d.product}`.trim() : undefined; };
   const onVm = (addr: string) => (vm.hostdevs ?? []).some((h: any) => h.address === addr && !rmDevs.includes(h.id)) || addDevs.some((x) => x.address === addr);
   const groupPeers = (d: any) => d.iommu_group == null ? [] : pciList.filter((x: any) => x.iommu_group === d.iommu_group && x.address !== d.address && !onVm(x.address));
   const pciProblem = (d: any): string | undefined => onVm(d.address) ? "already added" : d.blocked ? d.blocked
     : d.used_by.filter((n: string) => n !== vm.name).length ? `used by ${d.used_by.filter((n: string) => n !== vm.name).join(", ")}` : undefined;
-  const addPci = (list: any[], gpu: boolean) => setAddDevs([...addDevs, ...list.map((d: any, i: number) => ({ type: "pci", address: d.address, gpu: gpu && i === 0, label: `${d.vendor} ${d.product}`.trim() }))]);
+  const addPci = (list: any[], gpu: boolean) => setAddDevs([...addDevs, ...list.map((d: any, i: number) => ({ type: "pci", address: d.address, gpu: gpu && i === 0, label: `${d.vendor} ${d.product}`.trim(), ids: d.vendor_id ? `${d.vendor_id}:${d.product_id}` : undefined }))]);
   const hasGpu = (vm.hostdevs ?? []).some((h: any) => h.gpu && !rmDevs.includes(h.id)) || addDevs.some((x) => x.gpu) || !!vm.hide_hypervisor;
   const { run, busy } = useAction();
   useEffect(() => {
@@ -596,8 +633,10 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (rz.length) b.resize_disks = rz.map(([target, size_gib]) => ({ target, size_gib }));
     const lm = Object.entries(limits);
     if (lm.length) b.disk_limits = lm.map(([target, l]) => ({ target, iops: l.iops || 0, mbps: l.mbps || 0 }));
-    if (addDevs.length) b.add_hostdevs = addDevs.map(({ type, address, vendor, product }) => (type === "pci" ? { type, address } : { type, vendor, product }));
+    if (addDevs.length) b.add_hostdevs = addDevs.map(({ type, address, vendor, product, rom }) => (type === "pci" ? { type, address, ...(rom ? { rom } : {}) } : { type, vendor, product }));
     if (hideHv !== !!vm.hide_hypervisor) b.hide_hypervisor = hideHv;
+    const romCh = (vm.hostdevs ?? []).filter((h: any) => h.type === "pci" && !rmDevs.includes(h.id) && h.address in romEdits && romEdits[h.address] !== (h.rom ?? ""));
+    if (romCh.length) b.hostdev_roms = romCh.map((h: any) => ({ address: h.address, rom: romEdits[h.address] || null }));
     if (rmDevs.length) b.remove_hostdevs = rmDevs;
     const asChanged = JSON.stringify(aus) !== JSON.stringify({ enabled: !!ac.enabled, order: ac.order || 0, start_delay: ac.start_delay ?? -1, stop_delay: ac.stop_delay ?? -1, stop_action: ac.stop_action || "", wait_heartbeat: !!ac.wait_heartbeat });
     if (asChanged && !vm.template) {
@@ -782,6 +821,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
               <div key={h.id} className="row">
                 <span className="badge">{h.gpu ? "GPU" : h.type.toUpperCase()}</span>
                 <span style={{ flex: 1 }}>{h.name ?? pciName(h.address) ?? ""} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
+                {h.type === "pci" && (h.gpu || h.rom) && !rmDevs.includes(h.id) && romPicker(romOf(h), h.ids, (r) => setRomEdits({ ...romEdits, [h.address]: r }))}
                 <label className="check" title={running && h.type === "pci" ? "Power off the VM to remove a PCI device" : undefined}>
                   <input type="checkbox" disabled={running && h.type === "pci"} checked={rmDevs.includes(h.id)} onChange={(e) => setRmDevs(e.target.checked ? [...rmDevs, h.id] : rmDevs.filter((x) => x !== h.id))} /> Remove</label>
               </div>
@@ -789,6 +829,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             {addDevs.map((h, i) => (
               <div key={i} className="row"><span className="badge blue">new {h.gpu ? "GPU" : h.type.toUpperCase()}</span>
                 <span style={{ flex: 1 }}>{h.label} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
+                {h.gpu && romPicker(h.rom ?? "", h.ids, (r) => setAddDevs(addDevs.map((x, j) => j === i ? { ...x, rom: r } : x)))}
                 <Btn icon="trash" kind="danger" onClick={() => setAddDevs(addDevs.filter((_, j) => j !== i))} /></div>
             ))}
             <div className="row" style={{ flexWrap: "wrap" }}>
@@ -818,6 +859,8 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             </div>
             {hasGpu && <>
               <label className="check"><input type="checkbox" checked={hideHv} onChange={(e) => setHideHv(e.target.checked)} /> Hide the hypervisor from the guest <span className="small muted">(older NVIDIA GeForce drivers stop with code 43 in a VM; at the next power on)</span></label>
+              {romInfo && <div className="alert info"><Icon name="info" /><div>VBIOS uploaded — {romInfo}</div></div>}
+              <div className="small muted">VBIOS: if the guest shows no picture or the driver fails with the card's own ROM, upload a ROM dumped from the same card model (e.g. from TechPowerUp or with GPU-Z / nvflash); a header in front of the ROM is removed automatically. Applies at the next power on.</div>
               <div className="small muted">GPU passthrough: the card and its other functions (HDMI audio, USB-C) go to this VM together. UEFI firmware is recommended. The guest shows its desktop on the monitor connected to the card; the virtual display stays for the console. Install the GPU driver in the guest.</div>
             </>}
             <div className="small muted">A passed-through device is used exclusively by this VM and is detached from the host while the VM runs. GPU and PCI devices: while the VM is powered off; USB devices also live. Devices the host needs (management NIC, boot disk controller, primary display) are blocked.</div>

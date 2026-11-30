@@ -305,6 +305,16 @@ class Hypervisor:
     def _pool_is_block(self, pool) -> bool:
         return domxml.parse_pool(pool.XMLDesc(0))["type"] in ("logical", "iscsi", "disk", "scsi", "mpath")
 
+    @staticmethod
+    def _saved_description(dom, live_text: str) -> str:
+        """Notes as saved in the VM's configuration: on a running VM the live copy may be older."""
+        if not (dom.isActive() and dom.isPersistent()):
+            return live_text
+        try:
+            return dom.metadata(libvirt.VIR_DOMAIN_METADATA_DESCRIPTION, None, libvirt.VIR_DOMAIN_AFFECT_CONFIG) or ""
+        except libvirt.libvirtError:
+            return ""          # no notes in the saved configuration
+
     def _vm_summary(self, dom, stats: Optional[dict] = None) -> dict:
         info = domxml.parse_domain(self._xml(dom, inactive=False))
         state = self._state(dom)
@@ -314,7 +324,7 @@ class Hypervisor:
             "os_variant": info["os_variant"], "firmware": info["firmware"], "template": info["template"],
             "autostart": bool((info.get("autostart_cfg") or {}).get("enabled")) or bool(dom.autostart()),
             "persistent": bool(dom.isPersistent()),
-            "description": info["description"], "created_by": info["created_by"],
+            "description": self._saved_description(dom, info["description"]), "created_by": info["created_by"],
             "disk_count": len(info["disks"]), "nic_count": len(info["nics"]),
             "has_snapshots": dom.snapshotNum(0) > 0 if dom.isPersistent() else False,
         }
@@ -424,10 +434,7 @@ class Hypervisor:
                     ip_source = label
                     break
             ips.sort(key=lambda a: (a["link_local"], ":" in a["address"]))
-        pending = (persistent["vcpus"] != live["vcpus"] or persistent["memory_mib"] != live["memory_mib"]
-                   or persistent["mem_locked"] != live["mem_locked"] or persistent["video"] != live["video"]
-                   or persistent["cpu_hotadd"] != live["cpu_hotadd"] or persistent["mem_hotadd"] != live["mem_hotadd"]
-                   or persistent["serials"] != live["serials"]) if dom.isActive() else False
+        pending_list = domxml.pending_changes(persistent, live) if dom.isActive() else []
         live_graphics = live.get("graphics") or {}
         detail = {
             **summary, "hardware": {**{k: live[k] for k in ("disks", "cdroms", "nics", "firmware", "secure_boot",
@@ -441,7 +448,7 @@ class Hypervisor:
                           "mem_dimms": live["mem_dimms"], "mem_slots": domxml.MEM_SLOTS},
             "hostdevs": persistent["hostdevs"], "install_media": persistent.get("install_media"),
             "autostart_cfg": self._autostart_cfg(dom, persistent),
-            "pending_restart": pending, "guest_ips": ips, "guest_ip_source": ip_source,
+            "pending_restart": bool(pending_list), "pending_changes": pending_list, "guest_ips": ips, "guest_ip_source": ip_source,
             "guest": self._guest_info(dom, agent_state),
             "host": {"hostname": self.capabilities().get("hostname")},
             "console": {"type": live_graphics.get("type"), "available": dom.isActive() and live_graphics.get("port", -1) > 0},
@@ -860,9 +867,13 @@ class Hypervisor:
                     notes.append("Memory hot add setting takes effect at next power on")
         if "description" in changes:
             el = root.find("description")
-            if el is None:
-                el = ET.SubElement(root, "description")
-            el.text = changes["description"]
+            if not changes["description"]:
+                if el is not None:
+                    root.remove(el)          # no empty <description/>
+            else:
+                if el is None:
+                    el = ET.SubElement(root, "description")
+                el.text = changes["description"]
         if "boot_order" in changes:
             domxml.apply_boot_order(root, changes["boot_order"])
             if running:
@@ -999,28 +1010,44 @@ class Hypervisor:
                 raise NotFound(f"Network adapter {n['mac']} not found")
             cur = next(x for x in domxml.parse_domain(domxml.tostring(cfg_root))["nics"]
                        if (x["mac"] or "").lower() == n["mac"].lower())
-            model = n.get("model", cur["model"])
-            if model != cur["model"]:
-                if running:
-                    raise Conflict("Changing the adapter model requires the VM to be powered off")
-                m_el = cfg_el.find("model")
-                if m_el is None:
-                    m_el = ET.SubElement(cfg_el, "model")
-                m_el.set("type", model)
-            if running and n["type"] != cur["type"]:
-                raise Conflict("Changing the adapter type (network / bridge) requires the VM to be powered off")
+            model = n.get("model") or cur["model"]
             connected = n.get("connected")
-            try:
-                # running VM: change the device QEMU has (its own XML keeps address, alias, vnetN, bridge)
-                if running:
-                    live_el = (domxml.interface_elements(ET.fromstring(self._xml(dom)), n["mac"]) or [None])[0]
+            if not running:
+                # powered off: rewrite the <interface> in the saved configuration (adapter type, network
+                # and cable at once); a new adapter type gets a new PCI slot chosen by libvirt
+                new_el = domxml.nic_with_changes(cfg_el, n["type"], n["source"], connected, model)
+                devs = cfg_root.find("devices")
+                pos = list(devs).index(cfg_el)
+                devs.remove(cfg_el)
+                devs.insert(pos, new_el)
+                try:
+                    c.defineXML(domxml.tostring(cfg_root))
+                except libvirt.libvirtError as e:
+                    raise HypervisorError(f"Network adapter {n['mac']}: {e.get_error_message()}")
+                dom = self._dom(uuid)
+                if model != cur["model"]:
+                    notes.append(f"Network adapter {n['mac']} is now {model}")
+            else:
+                if model != cur["model"]:
+                    raise Conflict("Changing the adapter type (model) requires the VM to be powered off")
+                # running VM: change the device QEMU has (its own XML keeps address, alias, vnetN), then
+                # the saved configuration; libvirt switches network <-> bridge live when both end on a bridge
+                live_el = (domxml.interface_elements(ET.fromstring(self._xml(dom)), n["mac"]) or [None])[0]
+                try:
                     if live_el is not None:
                         dom.updateDeviceFlags(domxml.tostring(domxml.nic_with_changes(live_el, n["type"], n["source"], connected)),
                                               libvirt.VIR_DOMAIN_AFFECT_LIVE)
-                dom.updateDeviceFlags(domxml.tostring(domxml.nic_with_changes(cfg_el, n["type"], n["source"], connected)),
-                                      libvirt.VIR_DOMAIN_AFFECT_CONFIG)
-            except libvirt.libvirtError as e:
-                raise HypervisorError(f"Network adapter {n['mac']}: {e.get_error_message()}")
+                except libvirt.libvirtError as e:
+                    raise Conflict(f"Network adapter {n['mac']} cannot be changed while the VM runs "
+                                   f"({e.get_error_message()}); power off the VM and change it again")
+                try:
+                    dom.updateDeviceFlags(domxml.tostring(domxml.nic_with_changes(cfg_el, n["type"], n["source"], connected)),
+                                          libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+                except libvirt.libvirtError as e:
+                    raise HypervisorError(f"Network adapter {n['mac']} changed on the running VM, but the saved "
+                                          f"configuration was not updated: {e.get_error_message()}")
+                if n["source"] != cur["source"] or n["type"] != cur["type"]:
+                    notes.append(f"Network adapter {n['mac']} connected to {n['source']}")
             if connected is not None:
                 notes.append(f"Network adapter {n['mac']} {'connected' if connected else 'disconnected'}")
         for n in changes.get("add_nics", []):

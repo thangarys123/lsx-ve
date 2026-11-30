@@ -42,7 +42,7 @@ export function VMDetail() {
   return (
     <div className="page">
       <VmHeader vm={vm} onChanged={reload} onDialog={setDlg} onEdit={() => setEdit(true)} />
-      {vm.pending_restart && <div className="alert warn"><Icon name="warn" /><div>Configuration changes are pending: {vm.config.vcpus} vCPU / {mib(vm.config.memory_mib)} take effect at the next power on.</div></div>}
+      {vm.pending_restart && <div className="alert warn"><Icon name="warn" /><div>Configuration changes take effect at the next power on: {(vm.pending_changes ?? []).join(", ") || "saved settings differ from the running VM"}.</div></div>}
       <Tabs tabs={TABS.map(([k, l]) => [k, k === "snapshots" && vm.snapshots.length ? `${l} (${vm.snapshots.length})` : l])} value={tab} onChange={setTab} />
 
       {tab === "summary" && <Summary vm={vm} st={st} onTab={setTab} onEdit={() => setEdit(true)} onNotes={() => setDlg("notes")} />}
@@ -561,7 +561,11 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (removeDisks.length) { b.remove_disks = removeDisks; b.delete_removed_disks = deleteRemoved; }
     if (addDisks.length) b.add_disks = addDisks;
     if (removeNics.length) b.remove_nics = removeNics;
-    const upd = Object.values(nicEdits).filter((n: any) => !removeNics.includes(n.mac));
+    const upd = Object.values(nicEdits).filter((n: any) => !removeNics.includes(n.mac)).map((n: any) => {
+      const orig = vm.hardware.nics.find((x: any) => x.mac === n.mac);
+      const { model, ...rest } = n;
+      return orig && model !== orig.model ? { ...rest, model } : rest;   // model only when it is changed
+    });
     if (upd.length) b.update_nics = upd;
     if (addNics.length) b.add_nics = addNics;
     if (hotadd !== !!res.cpu_hotadd) b.cpu_hotadd = hotadd;
@@ -592,7 +596,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
   const mv = (i: number, d: number) => { const x = [...boot]; const j = i + d; if (j < 0 || j >= x.length) return; [x[i], x[j]] = [x[j], x[i]]; setBoot(x); };
   return (
     <Modal title={`Edit settings — ${vm.name}`} icon="edit" size="wide" onClose={onClose}
-      footer={<><span className="left">{running && "VM is running: CPU, memory, boot order and SATA changes apply at the next power on; VirtIO/SCSI disks, NICs and CD media are changed live."}</span>
+      footer={<><span className="left">{running && "VM is running: CPU, memory, boot order and SATA changes apply at the next power on; VirtIO/SCSI disks, CD media and the network and cable of adapters are changed live (adapter type: power off)."}</span>
         <Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={save}>Save</Btn></>}>
       <div className="grid c2">
         <Panel title="General">
@@ -685,6 +689,11 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
                     {vnets.map((v: any) => <option key={v.name} value={`network:${v.name}`}>{v.name} (virtual network)</option>)}
                     {bridges.map((b: any) => <option key={b.name} value={`bridge:${b.name}`}>{b.name} (bridge)</option>)}
                     {!vnets.find((v: any) => v.name === n.source) && !bridges.find((b: any) => b.name === n.source) && <option value={`${n.type}:${n.source}`}>{n.source}</option>}
+                  </select>
+                  <select value={e.model} disabled={running} style={{ width: 110 }}
+                    title={running ? "Power off the VM to change the adapter type" : "Adapter type (the guest sees a new network card)"}
+                    onChange={(ev) => set({ model: ev.target.value })}>
+                    {Array.from(new Set([...(hv.nic_models ?? []), n.model])).map((m: string) => <option key={m} value={m}>{m}</option>)}
                   </select>
                   <label className="check"><input type="checkbox" checked={e.connected} onChange={(ev) => set({ connected: ev.target.checked })} /> Connected</label>
                   <label className="check"><input type="checkbox" checked={removeNics.includes(n.mac)} onChange={(ev) => setRemoveNics(ev.target.checked ? [...removeNics, n.mac] : removeNics.filter((x) => x !== n.mac))} /> Remove</label>

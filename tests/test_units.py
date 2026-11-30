@@ -773,6 +773,38 @@ def lsxve_version() -> str:
     return lsxve.__version__
 
 
+class VmPendingAndNics(unittest.TestCase):
+    """Pending-restart hint only for real differences; adapter type change on a powered-off VM."""
+
+    def test_pending_ignores_runtime_details(self):
+        from lsxve.hv import domxml
+        base = {"vcpus": 2, "memory_mib": 2048, "cpu_hotadd": False, "mem_hotadd": False, "mem_locked": False,
+                "video": {"model": "virtio", "vram_mib": None},
+                "serials": [{"port": 0, "type": "pty", "path": None, "console": True}]}
+        live = dict(base, video={"model": "virtio", "vram_mib": 16},
+                    serials=[{"port": 0, "type": "pty", "path": "/dev/pts/3", "console": True}])
+        self.assertEqual(domxml.pending_changes(base, live), [])          # freshly started VM: nothing pending
+        changed = dict(base, vcpus=4, memory_mib=4096)
+        self.assertEqual(len(domxml.pending_changes(changed, live)), 2)
+
+    def test_nic_model_change(self):
+        import xml.etree.ElementTree as ET
+        from lsxve.hv import domxml
+        el = ET.fromstring("<interface type='bridge'><mac address='52:54:00:aa:bb:cc'/><source bridge='br0'/>"
+                           "<model type='virtio'/><driver name='vhost'/><alias name='net0'/>"
+                           "<address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/></interface>")
+        same = domxml.nic_with_changes(el, "bridge", "br0", None, "virtio")
+        self.assertIsNotNone(same.find("address"))                           # unchanged model keeps its slot
+        new = domxml.nic_with_changes(el, "network", "VM Network", False, "e1000e")
+        self.assertEqual(new.get("type"), "network")
+        self.assertEqual(new.find("source").get("network"), "VM Network")
+        self.assertEqual(new.find("model").get("type"), "e1000e")
+        self.assertEqual(new.find("link").get("state"), "down")
+        self.assertIsNone(new.find("address"))
+        self.assertIsNone(new.find("alias"))
+        self.assertEqual(new.find("mac").get("address"), "52:54:00:aa:bb:cc")
+
+
 class VersionAndUpdate(unittest.TestCase):
     """Version + build stamp (build/bump.py), the update check (GitHub, daily at 17:00), the update
     package (build/manifest.py) and its safe installation (host/updater.py)."""

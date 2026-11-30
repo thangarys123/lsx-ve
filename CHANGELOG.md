@@ -10,6 +10,25 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.21** (build 20261130-2317): VM fixes.
+
+### Fixed
+- **Network adapter of a running VM.** Changing the network or bridge of an adapter on a running VM
+  is tried live (libvirt switches it when both ends are bridges) instead of being refused outright;
+  when libvirt cannot, the message says why and to power off. A changed adapter is reported.
+  Editing an adapter whose model is not in the offered list (e.g. from an imported VM) no longer
+  fails validation: the model is only sent when it is changed.
+- **Adapter type of an existing network adapter** can be changed in *Edit settings* while the VM is
+  powered off (virtio, e1000e, rtl8139); the adapter keeps its MAC address and gets a PCI slot that
+  fits the new type.
+- **"Configuration changes are pending" right after a power on.** The hint compared run-time details
+  libvirt adds to a running VM (the /dev/pts path of the serial console, default video memory) and
+  showed up on every freshly started VM. It now appears only for real differences and lists them
+  (e.g. "4 vCPU (now 2), 8192 MiB memory (now 4096 MiB)").
+- **Notes** of a running VM show the saved text (the live copy could be older); clearing the notes
+  removes them instead of leaving an empty element. Typing spaces, diacritics and other characters
+  was checked in the notes field.
+
 ### Changed
 - **License: GNU GPL version 2 (GPL-2.0-only)** instead of MIT. `LICENSE` holds the unmodified GPLv2
   text from gnu.org, every source file carries `SPDX-License-Identifier: GPL-2.0-only`, `web/package.json`

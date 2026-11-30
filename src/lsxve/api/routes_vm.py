@@ -241,6 +241,8 @@ def register(ctx: Ctx) -> None:
         if "update_nics" in b:
             def upd(x, f):
                 n = _nic(x, f)
+                if not x.get("model"):      # model only when it is changed (keeps models outside NIC_MODELS)
+                    n.pop("model", None)
                 n["mac"] = v.mac(x.get("mac"), f + ".mac")
                 if "connected" in x:
                     n["connected"] = v.boolean(x["connected"], f + ".connected")

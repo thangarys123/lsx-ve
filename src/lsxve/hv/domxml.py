@@ -103,7 +103,7 @@ def interface_elements(root: ET.Element, mac: str) -> List[ET.Element]:
 
 
 def nic_with_changes(iface: ET.Element, kind: Optional[str] = None, source: Optional[str] = None,
-                     connected: Optional[bool] = None) -> ET.Element:
+                     connected: Optional[bool] = None, model: Optional[str] = None) -> ET.Element:
     """A copy of an existing <interface> with a new link state and/or source. Everything libvirt
     compares on a running VM (model, PCI address, alias, target vnetN, resolved bridge) stays as it is,
     so a live update only changes what was asked for - e.g. unplugging the virtual cable."""
@@ -119,6 +119,15 @@ def nic_with_changes(iface: ET.Element, kind: Optional[str] = None, source: Opti
         for el in i.findall("link"):
             i.remove(el)
         ET.SubElement(i, "link", {"state": "up" if connected else "down"})
+    m = i.find("model")
+    if model and (m is None or m.get("type") != model):
+        # another adapter type is another device: drop its slot and alias so libvirt assigns a fitting one
+        if m is None:
+            m = ET.SubElement(i, "model")
+        m.set("type", model)
+        for tag in ("address", "alias", "driver"):
+            for el in i.findall(tag):
+                i.remove(el)
     return i
 
 
@@ -433,6 +442,32 @@ def parse_serials(root: ET.Element) -> List[dict]:
         out.append({"port": port, "type": el.get("type"), "path": src.get("path") if src is not None else None,
                     "console": el.get("type") == "pty" and port == 0})
     return sorted(out, key=lambda x: x["port"])
+
+
+def pending_changes(cfg: dict, live: dict) -> List[str]:
+    """What the saved configuration of a running VM changes at the next power on (parse_domain of the
+    inactive and the live XML). Only settings that really differ count: libvirt fills in run-time
+    details in the live XML (the /dev/pts path of a pty serial port, default video memory), which
+    are not changes."""
+    out = []
+    if cfg["vcpus"] != live["vcpus"]:
+        out.append(f"{cfg['vcpus']} vCPU (now {live['vcpus']})")
+    if cfg["memory_mib"] != live["memory_mib"]:
+        out.append(f"{cfg['memory_mib']} MiB memory (now {live['memory_mib']} MiB)")
+    if cfg["cpu_hotadd"] != live["cpu_hotadd"]:
+        out.append("CPU hot add " + ("on" if cfg["cpu_hotadd"] else "off"))
+    if cfg["mem_hotadd"] != live["mem_hotadd"]:
+        out.append("memory hot add " + ("on" if cfg["mem_hotadd"] else "off"))
+    if cfg["mem_locked"] != live["mem_locked"]:
+        out.append("memory reservation " + ("on" if cfg["mem_locked"] else "off"))
+    cv, lv = cfg.get("video") or {}, live.get("video") or {}
+    if (cv.get("model") or None) != (lv.get("model") or None) or (
+            cv.get("vram_mib") and lv.get("vram_mib") and cv["vram_mib"] != lv["vram_mib"]):
+        out.append("video card")
+    key = lambda s: [(x["port"], x["type"], x["path"] if x["type"] == "file" else None) for x in s]
+    if key(cfg.get("serials") or []) != key(live.get("serials") or []):
+        out.append("serial ports")
+    return out
 
 
 def build_serial_file(port: int, path: str) -> ET.Element:

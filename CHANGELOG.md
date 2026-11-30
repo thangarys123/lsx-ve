@@ -10,6 +10,13 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.26** (build 20261130-2344): update package for installed hosts.
+
+### Changed
+- Published as an update (releases branch): contains everything since the last published release,
+  up to the GPU / host CD/DVD / USB passthrough of 1.1.25, plus 26 Rocky Linux / EPEL package updates
+  (kernel 5.14.0-741.28.1.el9_9) and the packages every host gets.
+
 Update **1.1.25** (build 20261130-2340): GPU passthrough, host CD/DVD drive, USB passthrough.
 
 ### Added

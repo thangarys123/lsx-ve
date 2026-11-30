@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { AlarmBadge, MaintenanceBanner, useHostState } from "./pages/HostAdmin";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
@@ -323,6 +323,33 @@ function useUpdateStatus(allowed: boolean): UpdateStatus | null {
   return st;
 }
 
+/** Mouse wheel in a short table scrolls by whole rows: the browser's ~100 px per notch would jump
+ *  4-6 task rows in a small Recent tasks pane. One notch moves 1 row when only a few rows are visible,
+ *  up to 3 in a tall pane. Touchpads (small pixel deltas) keep their native smooth scrolling. */
+function useRowWheel(enabled: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || el.scrollHeight <= el.clientHeight) return;
+      const notches = e.deltaMode === 1 ? e.deltaY / 3 : e.deltaMode === 2 ? e.deltaY * 3 : Math.abs(e.deltaY) >= 50 ? e.deltaY / 100 : 0;
+      if (!notches) return;                       // touchpad: leave it to the browser
+      const row = el.querySelector("tbody tr") as HTMLElement | null;
+      const rowH = row?.offsetHeight || 28;
+      const headH = (el.querySelector("thead") as HTMLElement | null)?.offsetHeight ?? 0;
+      const perNotch = Math.max(1, Math.min(3, Math.floor((el.clientHeight - headH) / rowH / 3)));
+      e.preventDefault();
+      const steps = Math.sign(notches) * Math.max(1, Math.round(Math.abs(notches)));
+      const cur = Math.round(el.scrollTop / rowH);
+      el.scrollTop = (cur + steps * perNotch) * rowH;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [enabled]);
+  return ref;
+}
+
 function TasksPane() {
   const { tasks } = useLive();
   const [open, setOpenRaw] = useState(() => { try { return localStorage.getItem("lsxve.tasksOpen") !== "0"; } catch { return true; } });
@@ -333,6 +360,7 @@ function TasksPane() {
     dragSize(e, "y", open ? h : 0, TASKS_MIN, maxH(), (n) => { if (!open) setOpen(true); setH(n); save("lsxve.tasksHeight", n); },
       () => setOpen(false));
   };
+  const wheelRef = useRowWheel(open);
   const active = tasks.filter((t) => t.state === "running" || t.state === "queued").length;
   const failed = tasks.filter((t) => t.state === "error" && t.finished && Date.now() / 1000 - t.finished < 3600).length;
   return (
@@ -347,7 +375,7 @@ function TasksPane() {
         {failed > 0 && <span className="badge red">{failed} failed (last hour)</span>}
       </div>
       {open && (
-        <div className="body" style={{ height: Math.min(h, maxH()) }}>
+        <div className="body" ref={wheelRef} style={{ height: Math.min(h, maxH()) }}>
           <table className="dt">
             <thead>
               <tr><th>Task</th><th className="tk-target">Target</th><th className="tk-opt">Initiator</th><th className="tk-opt">Queued</th><th className="tk-opt">Started</th><th>Result</th><th className="tk-done">Completed</th></tr>

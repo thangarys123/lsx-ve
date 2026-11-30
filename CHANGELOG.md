@@ -10,6 +10,16 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.24** (build 20261130-2330): Recent tasks scrolling.
+
+### Fixed
+- **Mouse wheel in a small Recent tasks pane** jumped 4-6 rows per notch (the browser scrolls about
+  100 px). It now moves by whole rows: 1 row per notch while only a few rows are visible, up to 3 in a
+  tall pane. Touchpad scrolling stays smooth.
+
+### Verified
+- Web UI (mock, pane with 5 visible rows): one notch down / up moves exactly one row.
+
 Update **1.1.23** (build 20261130-2329): CPU chart.
 
 ### Changed

@@ -287,6 +287,8 @@ def build_domain(spec: dict, domain_type: str, disks: List[dict], cdrom_path: Op
     video = _sub(dev, "video")
     _sub(video, "model", type=prof["video"], heads="1", primary="yes",
          **({"vram": "16384"} if prof["video"] == "vga" else {}))
+    if spec.get("sound"):
+        set_sound(dom, True)
     if spec.get("tpm") and tpm_available:
         tpm = _sub(dev, "tpm", model="tpm-crb")
         _sub(tpm, "backend", type="emulator", version="2.0")
@@ -449,6 +451,33 @@ def parse_serials(root: ET.Element) -> List[dict]:
     return sorted(out, key=lambda x: x["port"])
 
 
+AUDIO_ID = "1"
+
+
+def set_sound(root: ET.Element, on: bool) -> None:
+    """Virtual sound card (Intel HD Audio: ich9 on q35, ich6 on i440fx) whose output QEMU sends over the
+    VNC connection (QEMU audio extension); the web console plays it in the browser. The audio backend
+    is "none": nothing is played on the host itself. Off removes card, backend and the VNC link."""
+    dev = root.find("devices")
+    if dev is None:
+        dev = ET.SubElement(root, "devices")
+    for el in dev.findall("sound") + dev.findall("audio"):
+        dev.remove(el)
+    for g in dev.findall("graphics"):
+        for el in g.findall("audio"):
+            g.remove(el)
+    if not on:
+        return
+    t = root.find("os/type")
+    machine = (t.get("machine") or "") if t is not None else ""
+    snd = ET.SubElement(dev, "sound", {"model": "ich6" if ("i440fx" in machine or machine.startswith("pc-i")) else "ich9"})
+    ET.SubElement(snd, "audio", {"id": AUDIO_ID})
+    ET.SubElement(dev, "audio", {"id": AUDIO_ID, "type": "none"})
+    for g in dev.findall("graphics"):
+        if g.get("type") == "vnc":
+            ET.SubElement(g, "audio", {"id": AUDIO_ID})
+
+
 def pending_changes(cfg: dict, live: dict) -> List[str]:
     """What the saved configuration of a running VM changes at the next power on (parse_domain of the
     inactive and the live XML). Only settings that really differ count: libvirt fills in run-time
@@ -472,6 +501,10 @@ def pending_changes(cfg: dict, live: dict) -> List[str]:
     key = lambda s: [(x["port"], x["type"], x["path"] if x["type"] == "file" else None) for x in s]
     if key(cfg.get("serials") or []) != key(live.get("serials") or []):
         out.append("serial ports")
+    if bool(cfg.get("sound")) != bool(live.get("sound")):
+        out.append("sound card " + ("on" if cfg.get("sound") else "off"))
+    if bool(cfg.get("hide_hypervisor")) != bool(live.get("hide_hypervisor")):
+        out.append("hide the hypervisor " + ("on" if cfg.get("hide_hypervisor") else "off"))
     return out
 
 
@@ -768,6 +801,9 @@ def parse_domain(xml: str) -> dict:
         "video": {"model": vm_.get("type") if vm_ is not None else None, "vram_mib": vram},
         "hostdevs": hostdevs, "autostart_cfg": parse_autostart(root),
         "hide_hypervisor": kh is not None and kh.get("state") == "on",
+        "sound": root.find("devices/sound") is not None,
+        "sound_model": (root.find("devices/sound").get("model") if root.find("devices/sound") is not None else None),
+        "sound_console": any(g.find("audio") is not None for g in root.findall("devices/graphics")),
         "memory_mib": int(mem_kib // 1024), "firmware": firmware, "secure_boot": secure, "tpm": tpm,
         "machine": (os_el.find("type").get("machine") if os_el is not None and os_el.find("type") is not None else ""),
         "os_type": mdv("os-type", "other"), "os_variant": mdv("os-variant"), "template": mdv("template") == "true",

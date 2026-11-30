@@ -451,6 +451,8 @@ class Hypervisor:
                           "mem_dimms": live["mem_dimms"], "mem_slots": domxml.MEM_SLOTS},
             "hostdevs": self._name_hostdevs(persistent["hostdevs"]), "install_media": persistent.get("install_media"),
             "hide_hypervisor": persistent["hide_hypervisor"],
+            "sound": {"enabled": persistent["sound"], "model": persistent["sound_model"],
+                      "console": live["sound"] and live["sound_console"]},
             "autostart_cfg": self._autostart_cfg(dom, persistent),
             "pending_restart": bool(pending_list), "pending_changes": pending_list, "guest_ips": ips, "guest_ip_source": ip_source,
             "guest": self._guest_info(dom, agent_state),
@@ -873,6 +875,10 @@ class Hypervisor:
         live_now = domxml.parse_domain(self._xml(dom)) if running else cur
         if changes.get("add_hostdevs"):
             self._check_hostdev_plan(cur["hostdevs"], changes.get("remove_hostdevs", []), changes["add_hostdevs"], running)
+        if "sound" in changes:
+            domxml.set_sound(root, changes["sound"])
+            if running and changes["sound"] != live_now["sound"]:
+                notes.append("Sound card change takes effect at next power on")
         if "hide_hypervisor" in changes:
             domxml.set_hide_hypervisor(root, changes["hide_hypervisor"])
             if running and changes["hide_hypervisor"] != live_now["hide_hypervisor"]:
@@ -1354,12 +1360,14 @@ class Hypervisor:
         dom = self._dom(uuid)
         if not dom.isActive():
             raise Conflict("The VM must be powered on to open its console")
-        g = domxml.parse_domain(self._xml(dom)).get("graphics")
+        info = domxml.parse_domain(self._xml(dom))
+        g = info.get("graphics")
         if not g or g["type"] != "vnc" or g["port"] <= 0:
             raise HypervisorError("This VM has no VNC console")
         if g["listen"] not in ("127.0.0.1", "localhost", "::1"):
             raise HypervisorError("Refusing console: VNC is not bound to localhost")
-        return {"host": "127.0.0.1", "port": g["port"], "password": g.get("passwd") or "", "name": dom.name()}
+        return {"host": "127.0.0.1", "port": g["port"], "password": g.get("passwd") or "", "name": dom.name(),
+                "sound": info["sound"] and info["sound_console"]}
 
     def screenshot(self, uuid: str) -> Optional[bytes]:
         dom = self._dom(uuid)

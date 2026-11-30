@@ -114,6 +114,7 @@ def validate_spec(body: dict) -> dict:
         "cpu_hotadd": v.boolean(body.get("cpu_hotadd", False), "cpu_hotadd"),
         "mem_hotadd": v.boolean(body.get("mem_hotadd", False), "mem_hotadd"),
         "hostdevs": v.list_of(body.get("hostdevs", []), "hostdevs", _hostdev, 8),
+        "sound": v.boolean(body.get("sound", False), "sound"),
     }
     if body.get("iso"):
         spec["iso"] = _media(body["iso"], "iso")
@@ -193,6 +194,8 @@ def register(ctx: Ctx) -> None:
             ch["cdrom"] = _media(b["cdrom"], "cdrom") if b["cdrom"] else None
         if "hide_hypervisor" in b:
             ch["hide_hypervisor"] = v.boolean(b["hide_hypervisor"], "hide_hypervisor")
+        if "sound" in b:
+            ch["sound"] = v.boolean(b["sound"], "sound")
         if "add_disks" in b:
             ch["add_disks"] = v.list_of(b["add_disks"], "add_disks", _disk, 8)
         if "remove_disks" in b:
@@ -590,7 +593,7 @@ def register(ctx: Ctx) -> None:
         ctx.console_tickets[ticket] = {"uuid": uuid, "user_id": req.user["id"], "expires": now + 30,
                                        "session": req.session["token_hash"]}
         ctx.audit(req, "vm.console.open", ep["name"])
-        return json_response({"ticket": ticket, "password": ep["password"], "name": ep["name"],
+        return json_response({"ticket": ticket, "password": ep["password"], "name": ep["name"], "sound": ep.get("sound", False),
                               "path": f"/api/v1/console?ticket={ticket}"})
 
     async def console_ws(req: Request, ws: WebSocket) -> None:

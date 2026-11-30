@@ -283,6 +283,27 @@ class DomainXml(unittest.TestCase):
         self.assertNotIn(domxml.HV_VENDOR_ID, xml)
         self.assertIn("<relaxed", xml)                   # the other Hyper-V enlightenments stay
 
+    def test_sound_card_over_vnc(self):
+        """Sound: HD Audio card + "none" backend + the backend linked to the VNC display; off removes all three."""
+        from lsxve.api.routes_vm import validate_spec
+        spec = validate_spec({"name": "snd01", "vcpus": 1, "memory_mib": 1024, "sound": True})
+        root = domxml.build_domain(spec, "kvm", [], None, False, "admin")
+        info = domxml.parse_domain(domxml.tostring(root))
+        self.assertTrue(info["sound"] and info["sound_console"])
+        self.assertEqual(info["sound_model"], "ich9")
+        self.assertEqual(root.find("devices/audio").get("type"), "none")
+        self.assertEqual(root.find("devices/graphics/audio").get("id"), root.find("devices/sound/audio").get("id"))
+        self.assertEqual(domxml.pending_changes(info, info), [])  # sound listed only when it differs
+        self.assertIn("sound card off", domxml.pending_changes({**info, "sound": False}, {**info, "sound": True}))
+        domxml.set_sound(root, True)                       # idempotent: still one of each
+        self.assertEqual(len(root.findall("devices/sound")) + len(root.findall("devices/audio")), 2)
+        domxml.set_sound(root, False)
+        xml = domxml.tostring(root)
+        for tag in ("<sound", "<audio"):
+            self.assertNotIn(tag, xml)
+        self.assertIn("<graphics", xml)
+        self.assertFalse(domxml.parse_domain(xml)["sound"])
+
     def test_hostdev_plan_needs_whole_iommu_group(self):
         from unittest import mock
         from lsxve.hv import driver

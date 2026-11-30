@@ -40,6 +40,9 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   and a GPU as the VM's only display are not handled. USB devices are matched by vendor:product ID;
   of two identical devices the host passes the first one it finds.
 * A host CD/DVD drive (`/dev/srN`) is given to one VM at a time; the disc is changed on the host.
+* VM sound plays only in the web console (QEMU's VNC audio over a second console connection, 16-bit
+  stereo 44.1 kHz, about 50-100 ms behind the picture); nothing is played on the host and there is no
+  microphone input. Not tested against the host's QEMU yet, only against a protocol test double.
 * Resource allocation: CPU shares / limit and disk IOPS / bandwidth limits use cgroups and QEMU throttling.
   There is no CPU or memory *reservation* (except "reserve all memory", which locks the guest RAM) and no
   resource pools.

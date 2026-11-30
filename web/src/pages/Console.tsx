@@ -7,6 +7,7 @@ import { api } from "../api";
 import { Logo } from "../icons";
 import { useSession } from "../session";
 import { Btn, Dropdown } from "../ui";
+import { AudioState, VncAudio } from "../vncaudio";
 
 export function ConsolePage() {
   const { uuid = "" } = useParams();
@@ -17,6 +18,23 @@ export function ConsolePage() {
   const [name, setName] = useState("");
   const [connected, setConnected] = useState(false);
   const [scale, setScale] = useState(true);
+  const [hasSound, setHasSound] = useState(false);
+  const [snd, setSnd] = useState<AudioState>("off");
+  const [sndMsg, setSndMsg] = useState("");
+  const [volume, setVolume] = useState(() => { try { return Number(localStorage.getItem("lsxve.consoleVolume") ?? "0.8"); } catch { return 0.8; } });
+  const audio = useRef<VncAudio | null>(null);
+  const toggleSound = async () => {
+    if (snd === "on" || snd === "connecting") { audio.current?.stop(); setSnd("off"); return; }
+    const a = audio.current ?? (audio.current = new VncAudio((s, m) => { setSnd(s); setSndMsg(m ?? ""); }));
+    try {
+      // its own one-time ticket: the sound runs on a second, shared VNC connection
+      const t = await api.post(`/api/v1/vms/${uuid}/console-ticket`);
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      a.start(`${proto}://${location.host}${t.path}`, t.password, volume);
+    } catch (e: any) { setSnd("error"); setSndMsg(e.message); }
+  };
+  useEffect(() => { audio.current?.setVolume(volume); try { localStorage.setItem("lsxve.consoleVolume", String(volume)); } catch { /* per browser only */ } }, [volume]);
+  useEffect(() => () => audio.current?.stop(), []);
 
   const connect = useCallback(async () => {
     rfb.current?.disconnect();
@@ -25,6 +43,7 @@ export function ConsolePage() {
     try {
       const t = await api.post(`/api/v1/vms/${uuid}/console-ticket`);
       setName(t.name);
+      setHasSound(!!t.sound);
       document.title = `${t.name} — LSX-VE console`;
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const r = new RFB(screen.current!, `${proto}://${location.host}${t.path}`, {
@@ -36,7 +55,7 @@ export function ConsolePage() {
       r.focusOnClick = true;
       r.background = "#000";
       r.addEventListener("connect", () => { setConnected(true); setStatus(""); r.focus(); });
-      r.addEventListener("disconnect", (e: any) => { setConnected(false); setStatus(e.detail?.clean ? "Console disconnected." : "Connection to the console was lost."); });
+      r.addEventListener("disconnect", (e: any) => { setConnected(false); audio.current?.stop(); setStatus(e.detail?.clean ? "Console disconnected." : "Connection to the console was lost."); });
       r.addEventListener("credentialsrequired", () => r.sendCredentials({ password: t.password }));
       r.addEventListener("securityfailure", (e: any) => setStatus(`Console authentication failed: ${e.detail?.reason ?? ""}`));
       r.addEventListener("desktopname", (e: any) => e.detail?.name && setName(e.detail.name));
@@ -75,6 +94,13 @@ export function ConsolePage() {
           { label: "Windows key", onClick: () => keys([[0xffeb, "MetaLeft"]]) },
           { label: "Print Screen", onClick: () => keys([[0xff61, "PrintScreen"]]) },
         ]} />
+        {hasSound && (
+          <span className="row" style={{ gap: 6 }} title={snd === "error" ? sndMsg : "Plays the sound of the VM's sound card in this browser"}>
+            <Btn size="sm" icon={snd === "on" ? "sound" : "mute"} kind={snd === "on" ? "primary" : undefined} disabled={!connected} onClick={toggleSound}>
+              {snd === "on" ? "Sound on" : snd === "connecting" ? "Sound…" : snd === "error" ? "Sound failed" : "Sound off"}</Btn>
+            {snd === "on" && <input type="range" min={0} max={1} step={0.05} value={volume} aria-label="Volume" style={{ width: 80 }} onChange={(e) => setVolume(Number(e.target.value))} />}
+          </span>
+        )}
         <Btn size="sm" icon="fullscreen" onClick={() => document.documentElement.requestFullscreen?.()}>Full screen</Btn>
         <label className="check small"><input type="checkbox" checked={scale} onChange={(e) => setScale(e.target.checked)} /> Fit to window</label>
         {can("vm.power") && (

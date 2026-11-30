@@ -38,6 +38,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
   const [firmware, setFirmware] = useState("uefi");
   const [secureBoot, setSecureBoot] = useState(false);
   const [tpm, setTpm] = useState(false);
+  const [sound, setSound] = useState(false);
   const [boot, setBoot] = useState(["disk", "cdrom", "network"]);
   const [autostart, setAutostart] = useState(false);
   const [powerOn, setPowerOn] = useState(true);
@@ -109,7 +110,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
   const submit = async () => {
     const body = {
       name, description: desc, os_type: osType, os_variant: osVariant, vcpus, memory_mib: memMiB,
-      firmware, secure_boot: firmware === "uefi" && secureBoot, tpm, disks: disks.map((d) => d.existing ? { datastore: d.datastore, bus: d.bus, existing: d.existing } : d),
+      firmware, secure_boot: firmware === "uefi" && secureBoot, tpm, sound, disks: disks.map((d) => d.existing ? { datastore: d.datastore, bus: d.bus, existing: d.existing } : d),
       iso: iso || undefined, auto_eject: !!iso && autoEject, nics, boot_order: boot, autostart, power_on: powerOn,
     };
     const r = await run(() => api.post("/api/v1/vms", body), "Create task submitted");
@@ -297,6 +298,10 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                 <input type="checkbox" disabled={!hv.tpm} checked={tpm} onChange={(e) => setTpm(e.target.checked)} />
                 Add virtual TPM 2.0{!hv.tpm && " — swtpm not available"}
               </label>
+              <label className="check">
+                <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
+                Add a sound card (Intel HD Audio, played in the web console)
+              </label>
               <h3 style={{ marginTop: 8 }}>Boot order</h3>
               <ul className="list-reset order-list" style={{ maxWidth: 380 }}>
                 {boot.map((b, i) => (
@@ -318,7 +323,7 @@ export function VMWizard({ onClose, initialDisk }: { onClose: () => void; initia
                 <div>New storage</div><div>{totalNew} GiB {disks.some((d) => d.provisioning === "thin") ? "(thin — allocated on demand)" : ""}</div>
                 <div>CD/DVD</div><div>{iso.startsWith("host:") ? `Host drive /dev/${iso.slice(5)}` : iso || "empty"}{iso && autoEject ? " — ejected after the installation, then boots from the hard disk" : ""}</div>
                 <div>Network</div><div>{nics.length === 0 ? "none" : nics.map((n, i) => <div key={i}>{n.source} ({n.model})</div>)}</div>
-                <div>Firmware</div><div>{firmware.toUpperCase()}{firmware === "uefi" && secureBoot ? " with Secure Boot" : ""}{tpm ? " · vTPM 2.0" : ""}</div>
+                <div>Firmware</div><div>{firmware.toUpperCase()}{firmware === "uefi" && secureBoot ? " with Secure Boot" : ""}{tpm ? " · vTPM 2.0" : ""}{sound ? " · sound card" : ""}</div>
                 <div>Boot order</div><div>{boot.map((b) => BOOT_LABEL[b]).join(" → ")}</div>
                 <div>Console</div><div>VNC (localhost only, proxied through the management interface)</div>
               </div>

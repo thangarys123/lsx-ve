@@ -10,6 +10,24 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.27** (build 20261201-0001): VM sound in the web console.
+
+### Added
+- **Sound card** (Intel HD Audio) for VMs: *Edit settings > Sound card* and in the VM wizard (next to
+  vTPM); applies at the next power on. QEMU sends the card's output over VNC (QEMU audio extension,
+  backend "none", so nothing plays on the host).
+- **Sound button in the web console** (when the VM has a sound card): plays the VM's sound in the
+  browser with a volume slider (remembered per browser). The sound runs on its own shared VNC connection
+  through the console proxy with its own one-time ticket; the screen connection is unchanged.
+- The VM summary lists the sound card; a sound card or hide-the-hypervisor change on a running VM is
+  listed in the "changes at the next power on" hint.
+
+### Verified
+- Unit tests: sound card, audio backend and VNC link added and removed together, pending-change hint.
+  Web console against a VNC test double that speaks the QEMU audio extension: handshake with VNC
+  password, format s16 / 2 channels / 44.1 kHz, enable and disable, a 440 Hz tone played with about
+  45 ms delay. **Not tested with the host's QEMU and a real guest.**
+
 Update **1.1.26** (build 20261130-2344): update package for installed hosts.
 
 ### Changed

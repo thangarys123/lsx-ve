@@ -231,6 +231,7 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           </HwRow>)}
           {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
           {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}
+          <div>Sound card</div><div>{vm.sound?.enabled ? <>Intel HD Audio <span className="muted">(played in the web console)</span></> : <span className="muted">none</span>}</div>
           <div>Video card</div><div>{vm.resources?.video?.model === "virtio" || !vm.resources?.video?.model ? "VirtIO GPU" : `${vm.resources.video.model.toUpperCase()}${vm.resources.video.vram_mib ? `, ${vm.resources.video.vram_mib} MiB` : ""}`}</div>
           {(vm.resources?.cpu_quota_us > 0 || vm.resources?.mem_locked || vm.resources?.cpu_hotadd || vm.resources?.mem_hotadd) && <><div>Resources</div><div>
             {[vm.resources.cpu_quota_us > 0 && vm.host?.cpu_mhz ? `CPU limit ${mhz(vm.resources.cpu_quota_us / 100000 * vm.host.cpu_mhz)}` : null,
@@ -533,6 +534,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
   const [rmSer, setRmSer] = useState<number[]>([]);
   const serials: any[] = vm.hardware.serials ?? [];
   const [video, setVideo] = useState<string>(res.video?.model || "virtio");
+  const [sound, setSound] = useState<boolean>(!!vm.sound?.enabled);
   const [vram, setVram] = useState<number>(res.video?.vram_mib || 16);
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [limits, setLimits] = useState<Record<string, { iops: number; mbps: number }>>({});
@@ -588,6 +590,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (addSer.length) b.add_serials = addSer;
     if (rmSer.length) b.remove_serials = rmSer;
     if (video !== (res.video?.model || "virtio")) b.video_model = video;
+    if (sound !== !!vm.sound?.enabled) b.sound = sound;
     if (video !== "virtio" && vram !== (res.video?.vram_mib || 16)) b.video_vram_mib = vram;
     const rz = Object.entries(sizes).filter(([t, g]) => { const d = vm.hardware.disks.find((x: any) => x.target === t); return d && g > Math.ceil(d.capacity / 1073741824); });
     if (rz.length) b.resize_disks = rz.map(([target, size_gib]) => ({ target, size_gib }));
@@ -763,6 +766,13 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
               <Field label="Video memory"><div className="unit-input"><input type="number" min={4} max={256} disabled={video === "virtio"} value={vram} onChange={(e) => setVram(Number(e.target.value))} /><span>MiB</span></div></Field>
             </div>
             {running && <div className="small muted">Video changes apply at the next power on.</div>}
+          </div>
+        </Panel>
+        <Panel title="Sound card">
+          <div className="form">
+            <label className="check"><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Intel HD Audio sound card
+              <span className="small muted">(the web console plays the VM's sound in your browser: Sound button in the console bar)</span></label>
+            <div className="small muted">Windows and Linux have the driver built in. Nothing is played on the host itself.{running && " The change takes effect at the next power on."}</div>
           </div>
         </Panel>
         <Panel title="Passthrough devices (GPU, PCI, USB)">

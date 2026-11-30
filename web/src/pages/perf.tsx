@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Host performance panels shared by Host (summary) and Monitor > Performance: memory split into
-// used / buffers / cache / free, one tile per CPU core, swap. Samples without the newer fields
+// used / buffers / cache / free, total CPU with one line and one bar per logical CPU, swap. Samples without the newer fields
 // (older hosts, samples taken before an update) fall back to the plain charts.
-import { Spark, TimeChart } from "../chart";
+import { TimeChart } from "../chart";
 import type { HostSample } from "../live";
 import { Panel } from "../ui";
 import { bytes, pct } from "../util";
@@ -42,21 +42,29 @@ export function MemoryPanel({ data, height = 180, title = "Memory" }: { data: Ho
   );
 }
 
-export function CpuCoresPanel({ data, className = "span-all" }: { data: HostSample[]; className?: string }) {
+/** Host CPU: total usage as the main line, every logical CPU (thread) as a thin line in the same chart,
+ *  and below it one small bar per thread with its current usage (like a task manager). */
+export function CpuPanel({ data, height = 180, title = "CPU utilization", label = "Usage" }: {
+  data: HostSample[]; height?: number; title?: string; label?: string;
+}) {
   const last = data[data.length - 1];
-  if (!last?.cpus?.length) return null;
+  const n = last?.cpus?.length ?? 0;
+  const color = (i: number) => `hsl(${Math.round(190 + (i * 300) / Math.max(1, n)) % 360} 70% 64%)`;
   return (
-    <Panel title={`CPU cores (${last.cpus.length} logical)`} icon="cpu" className={className}
-      right={<span className="muted small">busiest {pct(Math.max(...last.cpus), 0)}</span>}>
-      <div className="cpu-cores">
-        {last.cpus.map((v, i) => (
-          <div key={i} className="cpu-core" title={`CPU ${i}: ${v.toFixed(1)}%`}>
-            <div className="cpu-core-h"><span>CPU {i}</span><b className="mono">{v.toFixed(0)}%</b></div>
-            <Spark values={data.map((x) => x.cpus?.[i] ?? 0)} max={100} width={150} height={30} color={level(v)} />
-            <div className="cpu-core-bar"><i style={{ width: `${Math.min(100, v)}%`, background: level(v) }} /></div>
-          </div>
-        ))}
-      </div>
+    <Panel title={title} icon="cpu" right={<span className="mono">{pct(last?.cpu, 1)}{n ? <span className="muted small" title={`${n} logical CPUs (threads); the busiest one is at ${pct(Math.max(...last!.cpus!), 0)}`}> · max {pct(Math.max(...last!.cpus!), 0)}</span> : null}</span>}>
+      <TimeChart times={data.map((x) => x.ts)} max={100} fmt={(v) => `${v.toFixed(0)}%`} height={height} series={[
+        { label, color: "var(--chart-1)", values: data.map((x) => x.cpu) },
+        ...Array.from({ length: n }, (_, i) => ({ label: `CPU ${i}`, color: color(i), thin: true, values: data.map((x) => x.cpus?.[i] ?? 0) }))]} />
+      {n > 0 && (
+        <div className="cpu-threads">
+          {last!.cpus!.map((v, i) => (
+            <div key={i} className="cpu-thread" title={`CPU ${i}: ${v.toFixed(1)}%`}>
+              <div className="cpu-thread-bar"><i style={{ height: `${Math.min(100, v)}%`, background: level(v) }} /></div>
+              <span style={{ color: color(i) }}>{i}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }

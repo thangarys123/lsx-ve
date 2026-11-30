@@ -464,7 +464,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .ctype-opt b { color: var(--text); font-weight: 600; }
 .ctype-opt.compact { padding: 8px 12px; }
 
-/* Monitor > Performance: memory breakdown and per-core CPU tiles */
+/* Monitor > Performance: memory breakdown and per-thread CPU bars */
 .span-all { grid-column: 1 / -1; }
 .mem-break { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 14px; margin-top: 10px; }
 .mem-break > div { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--border); }
@@ -472,13 +472,12 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .mem-break > div > span:first-child i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
 .mem-break > div > b { color: var(--text); font-weight: 600; font-size: 12.5px; }
 .mem-break > div > .small { grid-column: 1 / -1; }
-.cpu-cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
-.cpu-core { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; min-width: 0; }
-.cpu-core-h { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-2); margin-bottom: 3px; }
-.cpu-core-h b { color: var(--text); font-weight: 600; }
-.cpu-core svg { display: block; width: 100%; }
-.cpu-core-bar { height: 3px; border-radius: 2px; background: rgba(61,139,253,.15); margin-top: 4px; overflow: hidden; }
-.cpu-core-bar i { display: block; height: 100%; border-radius: 2px; transition: width .4s ease; }
+.cpu-threads { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 8px; }
+.cpu-thread { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 22px; }
+.cpu-thread-bar { position: relative; width: 100%; height: 26px; border-radius: 2px; background: rgba(61,139,253,.12); overflow: hidden; }
+.cpu-thread-bar i { position: absolute; left: 0; right: 0; bottom: 0; transition: height .4s ease; }
+.cpu-thread > span { font-size: 9.5px; font-family: var(--mono); line-height: 1; }
+.chart .tip-grid { display: grid; grid-template-columns: repeat(4, auto); gap: 1px 10px; margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--border); font-size: 10.5px; }
 
 /* name inputs: live hint when a character is not allowed (NameField) */
 .field input.invalid { border-color: var(--err); }

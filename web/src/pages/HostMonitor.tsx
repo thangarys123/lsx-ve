@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { TimeChart } from "../chart";
-import { CpuCoresPanel, MemoryPanel, SwapPanel } from "./perf";
+import { CpuPanel, MemoryPanel, SwapPanel } from "./perf";
 import { Icon } from "../icons";
 import { EventRec, useLive, useLiveEvent } from "../live";
 import { useSession } from "../session";
@@ -53,11 +53,8 @@ function Performance() {
         <span className="muted small">Real-time, {data.length} samples</span>
       </div>
       <div className="grid c2">
-        <Panel title="CPU utilization" icon="cpu" right={<span className="mono">{pct(last?.cpu, 1)}</span>}>
-          <TimeChart times={t} series={[{ label: "Usage", color: "var(--chart-1)", values: data.map((x) => x.cpu) }]} max={100} fmt={(n) => `${n.toFixed(0)}%`} height={180} />
-        </Panel>
+        <CpuPanel data={data} />
         <MemoryPanel data={data} />
-        <CpuCoresPanel data={data} />
         <SwapPanel data={data} />
         <Panel title="Network throughput (physical NICs)" icon="nic">
           <TimeChart times={t} series={[

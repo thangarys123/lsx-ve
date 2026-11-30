@@ -10,6 +10,17 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+Update **1.1.23** (build 20261130-2329): CPU chart.
+
+### Changed
+- **Per-thread CPU usage is part of the CPU chart** (Host and Monitor > Performance) instead of a
+  separate *CPU cores* panel: every logical CPU is a thin coloured line under the bold total line,
+  the tooltip lists all threads at that moment, and a row of small bars under the chart shows the
+  current load of each thread. The panel header shows the busiest thread.
+
+### Verified
+- Web UI (mock with 12 threads): chart, tooltip and bars on Host and Monitor > Performance.
+
 Update **1.1.22** (build 20261130-2326): VM names with diacritics.
 
 ### Changed

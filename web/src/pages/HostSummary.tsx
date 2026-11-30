@@ -3,12 +3,12 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { TimeChart } from "../chart";
-import { CpuCoresPanel, MemoryPanel, SwapPanel } from "./perf";
+import { CpuPanel, MemoryPanel, SwapPanel } from "./perf";
 import { Icon } from "../icons";
 import { useLive } from "../live";
 import { useSession } from "../session";
 import { Btn, Confirm, ErrorBox, Loading, Meter, Panel, useAsync, useToast } from "../ui";
-import { bytes, bps, duration, pct } from "../util";
+import { bytes, bps, duration } from "../util";
 import { MaintenanceDialog, useHostState } from "./HostAdmin";
 import { CreateVm } from "./NewVm";
 
@@ -127,12 +127,8 @@ export function HostSummary() {
       </div>
 
       <div className="grid c2">
-        <Panel title="CPU" icon="cpu" right={<span className="mono">{pct(cpuPct, 1)}</span>}>
-          <TimeChart times={recent.map((x) => x.ts)} series={[{ label: "Host CPU", color: "var(--chart-1)", values: recent.map((x) => x.cpu) }]}
-            max={100} fmt={(n) => `${n.toFixed(0)}%`} height={140} />
-        </Panel>
+        <CpuPanel data={recent} height={140} title="CPU" label="Host CPU" />
         <MemoryPanel data={recent} height={140} />
-        <CpuCoresPanel data={recent} />
         <Panel title="Network" icon="nic" right={<span className="mono">↓ {bps(last?.net_rx)} ↑ {bps(last?.net_tx)}</span>}>
           <TimeChart times={recent.map((x) => x.ts)} series={[
             { label: "Received", color: "var(--chart-1)", values: recent.map((x) => x.net_rx) },

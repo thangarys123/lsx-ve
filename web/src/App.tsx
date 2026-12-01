@@ -161,6 +161,7 @@ function Shell() {
         {!connected && <div className="host-chip" title="Live updates disconnected — reconnecting">
           <span className="conn-dot off" /> <span className="tb-word">Reconnecting</span>
         </div>}
+        <div className="host-chip edition-chip" title="This is a public development test build, not a stable release">Public Development Test Build</div>
         <div className="host-chip version-chip" title={`LSX-VE ${version}, build ${build}`}>
           <span>LSX-VE <b>{version}</b></span>
           <span className="muted mono tb-build">build {build}</span>

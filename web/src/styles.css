@@ -53,6 +53,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .topbar .user { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 8px; border-radius: var(--radius); }
 .topbar .user:hover { background: var(--panel-2); }
 .topbar .version-chip { gap: 8px; }
+.topbar .edition-chip { color: var(--warn); font-weight: 600; white-space: nowrap; }
 .topbar .version-chip b { color: var(--text); font-weight: 600; }
 .update-chip { display: flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; cursor: pointer; padding: 3px 10px;
   border-radius: 12px; border: 1px solid #22644a; background: rgba(47,182,124,.14); color: #7fdcb3; }
@@ -450,7 +451,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
   .tasks-pane .th { flex-wrap: wrap; }
 }
 @media (max-width: 480px) {
-  .topbar .version-chip { display: none; }
+  .topbar .version-chip, .topbar .edition-chip { display: none; }
   .tb-user { max-width: 9ch; }
   .topbar { gap: 8px; }
 }

@@ -10,6 +10,16 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-12-01
+
+Update for installed hosts (the installation ISO stays 1.2.4).
+
+### Changed
+- The web console marks the product as a **Public Development Test Build**: a label in the top bar and an
+  Edition line on the host summary.
+
+Verified: web build; not on a real host.
+
 ## [1.2.4] - 2026-12-01
 
 Update for installed hosts (the installation ISO stays 1.2.1). Published without package updates, like 1.2.3:

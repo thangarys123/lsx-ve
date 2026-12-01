@@ -95,6 +95,7 @@ export function HostSummary() {
         <Panel title="Configuration" icon="manage">
           <div className="kv">
             <div>Product</div><div>LSX-VE {s.version}{s.build ? ` (build ${s.build})` : ""}</div>
+            <div>Edition</div><div>Public Development Test Build</div>
             <div>Base OS</div><div>{s.os.PRETTY_NAME ?? "—"}</div>
             <div>Kernel</div><div className="mono">{s.kernel.release}</div>
             <div>Hypervisor</div><div>{hv.available ? `QEMU ${hv.qemu_version} · libvirt ${hv.libvirt_version}` : "—"}</div>

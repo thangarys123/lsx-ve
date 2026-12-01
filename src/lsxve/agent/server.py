@@ -116,7 +116,8 @@ def _ct_lock(name) -> threading.Lock:
         return _ct_locks.setdefault(str(name), threading.Lock())
 
 # operations that change state are logged at info level with their (non-secret) args
-_SECRET_ARGS = {"password", "root_password", "community", "data_b64"}   # data_b64: a VBIOS file, kept out of the log
+_SECRET_ARGS = {"password", "root_password", "community", "data_b64", "auth_password", "priv_password",
+                "chap_password", "smtp_password"}   # data_b64: a VBIOS file, kept out of the log
 _lock = threading.Lock()  # serialise mutating operations
 
 

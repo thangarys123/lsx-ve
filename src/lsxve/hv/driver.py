@@ -907,6 +907,13 @@ class Hypervisor:
             domxml.set_sound(root, changes["sound"])
             if running and changes["sound"] != live_now["sound"]:
                 notes.append("Sound card change takes effect at next power on")
+        if "usb_controller" in changes:
+            if changes["usb_controller"] == "none" and (any(h["type"] == "usb" for h in cur["hostdevs"]) or any(
+                    h.get("type") == "usb" for h in changes.get("add_hostdevs", []))):
+                raise Conflict("Remove the USB passthrough devices (and save) before removing the USB controller")
+            domxml.set_usb_controller(root, changes["usb_controller"])
+            if running and changes["usb_controller"] != domxml.usb_controller_kind(live_now["usb_controllers"]):
+                notes.append("USB controller change takes effect at next power on")
         if "hide_hypervisor" in changes:
             domxml.set_hide_hypervisor(root, changes["hide_hypervisor"])
             if running and changes["hide_hypervisor"] != live_now["hide_hypervisor"]:
@@ -996,15 +1003,20 @@ class Hypervisor:
         for port in changes.get("remove_serials", []):
             cfg = domxml.parse_domain(self._xml(dom, inactive=True))
             sp = next((x for x in cfg["serials"] if x["port"] == port), None)
-            if sp is None or sp["type"] != "file":
-                raise NotFound(f"Serial port {port + 1} is not a file-backed serial port")
-            dom.detachDeviceFlags(domxml.tostring(domxml.build_serial_file(port, sp["path"])),
-                                  libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+            if sp is None or sp["type"] not in ("file", "tcp"):
+                raise NotFound(f"Serial port {port + 1} is not a file or network serial port")
+            dom.detachDeviceFlags(domxml.tostring(domxml.serial_element(sp)), libvirt.VIR_DOMAIN_AFFECT_CONFIG)
         for sp in changes.get("add_serials", []):
             cfg = domxml.parse_domain(self._xml(dom, inactive=True))
             free = [n for n in range(1, domxml.SERIAL_MAX) if n not in {x["port"] for x in cfg["serials"]}]
             if not free:
                 raise Conflict(f"A VM can have at most {domxml.SERIAL_MAX} serial ports")
+            if sp.get("type") == "network":
+                dom.attachDeviceFlags(domxml.tostring(domxml.build_serial_tcp(free[0], sp["host"], sp["port"],
+                                                                              sp["protocol"])),
+                                      libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+                notes.append(f"Serial port {free[0] + 1} connects to {sp['protocol']}://{sp['host']}:{sp['port']}")
+                continue
             path = os.path.join(self.pool_dir(sp["datastore"]), sp["file"])
             if path in self._paths_in_use() or any(x["path"] == path for x in cfg["serials"]):
                 raise Conflict(f"{sp['file']} is already used by a virtual machine")
@@ -1062,10 +1074,14 @@ class Hypervisor:
             if h.get("rom"):
                 from ..host import vbios
                 h = {**h, "rom_path": vbios.rom_path(h["rom"])}
-            if h["type"] == "usb" and not domxml.parse_domain(self._xml(dom, inactive=True))["usb_controllers"]:
+            if h["type"] == "usb" and domxml.usb_controller_kind(
+                    domxml.parse_domain(self._xml(dom, inactive=True))["usb_controllers"]) == "none":
                 # imported VMs may come without one; USB passthrough needs a USB 3 (xHCI) controller
-                dom.attachDeviceFlags(domxml.tostring(ET.Element("controller", {"type": "usb", "model": "qemu-xhci",
-                                                                                 "ports": "15"})), live_flag)
+                if running:
+                    raise Conflict("The VM has no USB controller: power it off to add a USB device")
+                r2 = ET.fromstring(self._xml(dom, inactive=True))
+                domxml.set_usb_controller(r2, "usb3")
+                self.conn().defineXML(domxml.tostring(r2))
                 notes.append("USB 3 (xHCI) controller added")
             dom.attachDeviceFlags(domxml.tostring(domxml.build_hostdev(h)), live_flag)
             notes.append(f"{'PCI' if h['type'] == 'pci' else 'USB'} device {h.get('address') or h['vendor'] + ':' + h['product']} "
@@ -1440,7 +1456,16 @@ class Hypervisor:
             raise Conflict(f"A datastore named '{spec['name']}' already exists")
         except libvirt.libvirtError:
             pass
-        pool = c.storagePoolDefineXML(domxml.build_pool(spec), 0)
+        secret = None
+        if spec.get("chap_user"):
+            secret = c.secretDefineXML(domxml.build_chap_secret(spec["name"]), 0)
+            secret.setValue(spec["chap_password"].encode(), 0)
+        try:
+            pool = c.storagePoolDefineXML(domxml.build_pool(spec), 0)
+        except libvirt.libvirtError:
+            if secret is not None:
+                secret.undefine()
+            raise
         try:
             if spec["type"] in ("dir", "netfs"):
                 pool.build(0)
@@ -1451,6 +1476,8 @@ class Hypervisor:
                 if pool.isActive():
                     pool.destroy()
                 pool.undefine()
+                if secret is not None:
+                    secret.undefine()
             except libvirt.libvirtError:
                 pass
             raise
@@ -1495,6 +1522,10 @@ class Hypervisor:
         if p.isActive():
             p.destroy()
         p.undefine()
+        try:   # the pool's iSCSI CHAP secret, if any
+            self.conn().secretLookupByUsage(libvirt.VIR_SECRET_USAGE_TYPE_ISCSI, domxml.chap_usage(name)).undefine()
+        except libvirt.libvirtError:
+            pass
         return {"message": f"Datastore {name} removed (data on the underlying storage was not erased)"}
 
     def list_volumes(self, pool_name: str) -> List[dict]:

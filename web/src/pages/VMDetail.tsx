@@ -229,8 +229,8 @@ function Summary({ vm, st, onTab, onEdit, onNotes }: { vm: any; st: any; onTab: 
           {(vm.hostdevs ?? []).map((h: any, i: number) => <HwRow key={h.id} label={h.gpu ? "GPU (passthrough)" : `${h.type === "pci" ? "PCI" : "USB"} device ${i + 1}`}>
             {h.name && <>{h.name} · </>}<span className="mono">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span>{h.present === false ? <span className="muted"> (not present on the host)</span> : " (passthrough)"}{h.rom && <span className="muted"> · VBIOS {h.rom}</span>}
           </HwRow>)}
-          {(vm.hardware.usb_controllers ?? []).map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
-          {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.path ?? x.type}</span></HwRow>)}
+          {(vm.hardware.usb_controllers ?? []).filter((u: string) => u !== "none").map((u: string, i: number) => <HwRow key={`usb${i}`} label="USB controller">{u === "qemu-xhci" || u === "nec-xhci" ? "USB 3.1 (xHCI)" : u.includes("ehci") ? "USB 2.0 (EHCI)" : u}</HwRow>)}
+          {(vm.hardware.serials ?? []).filter((x: any) => !x.console).map((x: any) => <HwRow key={`com${x.port}`} label={`Serial port ${x.port + 1}`}><span className="mono">{x.type === "tcp" ? `${x.protocol}://${x.host}:${x.service}` : x.path ?? x.type}</span></HwRow>)}
           <div>Sound card</div><div>{vm.sound?.enabled ? <>Intel HD Audio <span className="muted">(played in the web console)</span></> : <span className="muted">none</span>}</div>
           <div>Video card</div><div>{vm.resources?.video?.model === "virtio" || !vm.resources?.video?.model ? "VirtIO GPU" : `${vm.resources.video.model.toUpperCase()}${vm.resources.video.vram_mib ? `, ${vm.resources.video.vram_mib} MiB` : ""}`}</div>
           {(vm.resources?.cpu_quota_us > 0 || vm.resources?.mem_locked || vm.resources?.cpu_hotadd || vm.resources?.mem_hotadd) && <><div>Resources</div><div>
@@ -530,11 +530,14 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
   const [limitMhz, setLimitMhz] = useState<number>(0);
   const [memLock, setMemLock] = useState<boolean>(!!res.mem_locked);
   const [memHot, setMemHot] = useState<boolean>(!!res.mem_hotadd);
-  const [addSer, setAddSer] = useState<{ datastore: string; file: string }[]>([]);
+  const [addSer, setAddSer] = useState<{ type: "file" | "network"; datastore: string; file: string; host: string; port: number; protocol: string }[]>([]);
   const [rmSer, setRmSer] = useState<number[]>([]);
   const serials: any[] = vm.hardware.serials ?? [];
   const [video, setVideo] = useState<string>(res.video?.model || "virtio");
   const [sound, setSound] = useState<boolean>(!!vm.sound?.enabled);
+  const usbModels: string[] = vm.hardware.usb_controllers ?? [];
+  const usbKind0 = !usbModels.length || usbModels.every((m) => m === "none") ? "none" : usbModels.some((m) => m.includes("xhci")) ? "usb3" : "usb2";
+  const [usbKind, setUsbKind] = useState<string>(usbKind0);
   const [vram, setVram] = useState<number>(res.video?.vram_mib || 16);
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [limits, setLimits] = useState<Record<string, { iops: number; mbps: number }>>({});
@@ -624,10 +627,11 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (limitMhz !== oldLimit) b.cpu_limit_mhz = limitMhz;
     if (memLock !== !!res.mem_locked) b.mem_lock = memLock;
     if (memHot !== !!res.mem_hotadd) b.mem_hotadd = memHot;
-    if (addSer.length) b.add_serials = addSer;
+    if (addSer.length) b.add_serials = addSer.map((x) => x.type === "network" ? { type: "network", host: x.host, port: x.port, protocol: x.protocol } : { type: "file", datastore: x.datastore, file: x.file });
     if (rmSer.length) b.remove_serials = rmSer;
     if (video !== (res.video?.model || "virtio")) b.video_model = video;
     if (sound !== !!vm.sound?.enabled) b.sound = sound;
+    if (usbKind !== usbKind0) b.usb_controller = usbKind;
     if (video !== "virtio" && vram !== (res.video?.vram_mib || 16)) b.video_vram_mib = vram;
     const rz = Object.entries(sizes).filter(([t, g]) => { const d = vm.hardware.disks.find((x: any) => x.target === t); return d && g > Math.ceil(d.capacity / 1073741824); });
     if (rz.length) b.resize_disks = rz.map(([target, size_gib]) => ({ target, size_gib }));
@@ -814,6 +818,18 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             <div className="small muted">Windows and Linux have the driver built in. Nothing is played on the host itself.{running && " The change takes effect at the next power on."}</div>
           </div>
         </Panel>
+        <Panel title="USB controller">
+          <div className="form">
+            <Field label="Controller">
+              <select value={usbKind} onChange={(e) => setUsbKind(e.target.value)}>
+                <option value="usb3">USB 3.1 (xHCI)</option>
+                <option value="usb2">USB 2.0 (EHCI)</option>
+                <option value="none">None</option>
+              </select>
+            </Field>
+            <div className="small muted">USB 3.1 suits current guests; USB 2.0 is for old guests without an xHCI driver. Without a USB controller the console mouse is a PS/2 mouse (relative pointer) and USB devices cannot be passed through.{running && " The change takes effect at the next power on."}</div>
+          </div>
+        </Panel>
         <Panel title="Passthrough devices (GPU, PCI, USB)">
           <div className="form">
             {(devs.data && !devs.data.iommu) && <div className="small muted">IOMMU (VT-d / AMD-Vi) is not active: GPU and PCI passthrough are unavailable. USB devices can still be attached.</div>}
@@ -871,24 +887,35 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             {serials.map((sp: any) => (
               <div key={sp.port} className="row">
                 <span className="badge">COM{sp.port + 1}</span>
-                <span style={{ flex: 1 }} className={sp.console ? "" : "mono small"}>{sp.console ? "Console (text console of the VM)" : sp.type === "file" ? sp.path : sp.type}</span>
-                {sp.type === "file" && <label className="check"><input type="checkbox" checked={rmSer.includes(sp.port)} disabled={running}
+                <span style={{ flex: 1 }} className={sp.console ? "" : "mono small"}>{sp.console ? "Console (text console of the VM)" : sp.type === "file" ? sp.path : sp.type === "tcp" ? `network: ${sp.protocol}://${sp.host}:${sp.service}` : sp.type}</span>
+                {(sp.type === "file" || sp.type === "tcp") && <label className="check"><input type="checkbox" checked={rmSer.includes(sp.port)} disabled={running}
                   onChange={(e) => setRmSer(e.target.checked ? [...rmSer, sp.port] : rmSer.filter((x) => x !== sp.port))} /> Remove</label>}
               </div>
             ))}
             {addSer.map((x, i) => (
               <div key={i} className="row">
                 <span className="badge blue">new</span>
-                <select value={x.datastore} style={{ width: 150 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, datastore: e.target.value } : y))}>
-                  {dsList.filter((p: any) => !p.type || p.type === "dir" || p.type === "netfs").map((p: any) => <option key={p.name}>{p.name}</option>)}
+                <select value={x.type} style={{ width: 110 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, type: e.target.value as any } : y))}>
+                  <option value="file">Use file</option><option value="network">Use network</option>
                 </select>
-                <input type="text" value={x.file} style={{ flex: 1 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, file: e.target.value } : y))} />
+                {x.type === "file" ? <>
+                  <select value={x.datastore} style={{ width: 150 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, datastore: e.target.value } : y))}>
+                    {dsList.filter((p: any) => !p.type || p.type === "dir" || p.type === "netfs").map((p: any) => <option key={p.name}>{p.name}</option>)}
+                  </select>
+                  <input type="text" value={x.file} style={{ flex: 1 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, file: e.target.value } : y))} />
+                </> : <>
+                  <select value={x.protocol} style={{ width: 90 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, protocol: e.target.value } : y))}>
+                    <option value="telnet">telnet</option><option value="raw">raw TCP</option>
+                  </select>
+                  <input type="text" value={x.host} placeholder="concentrator host" style={{ flex: 1 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, host: e.target.value } : y))} />
+                  <input type="number" value={x.port} min={1} max={65535} style={{ width: 90 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, port: Number(e.target.value) } : y))} />
+                </>}
                 <Btn icon="trash" kind="danger" onClick={() => setAddSer(addSer.filter((_, j) => j !== i))} />
               </div>
             ))}
             <div><Btn icon="plus" kind="outline" size="sm" disabled={running || serials.length + addSer.length >= 4 || dsList.length === 0}
-              onClick={() => setAddSer([...addSer, { datastore: dsList.find((p: any) => !p.type || p.type === "dir" || p.type === "netfs")?.name ?? dsList[0].name, file: `${vm.name}-com${serials.length + addSer.length + 1}.log` }])}>Add serial port</Btn></div>
-            <div className="small muted">A serial port writes the guest's COM port output to a file on a directory or NFS datastore (download it from the datastore browser). {running ? "Power off the VM to add or remove serial ports." : ""}</div>
+              onClick={() => setAddSer([...addSer, { type: "file", datastore: dsList.find((p: any) => !p.type || p.type === "dir" || p.type === "netfs")?.name ?? dsList[0].name, file: `${vm.name}-com${serials.length + addSer.length + 1}.log`, host: "", port: 7001, protocol: "telnet" }])}>Add serial port</Btn></div>
+            <div className="small muted"><b>Use file</b> writes the guest's COM port output to a file on a directory or NFS datastore (download it from the datastore browser). <b>Use network</b> connects the COM port to a serial concentrator or terminal server (telnet or raw TCP, the VM is the client and reconnects every 10 s). {running ? "Power off the VM to add or remove serial ports." : ""}</div>
           </div>
         </Panel>
         {!vm.template && <Panel title="VM options — autostart">

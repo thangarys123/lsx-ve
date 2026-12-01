@@ -84,11 +84,12 @@ def register(ctx: Ctx) -> None:
         b = req.json()
         if not isinstance(b, dict) or not b:
             raise v.ValidationError("body", "no changes supplied")
-        allowed = {"memory_mib", "cpus", "autostart", "bridge", "ipv4", "gateway", "description", "root_password"}
+        allowed = {"memory_mib", "cpus", "autostart", "bridge", "ipv4", "gateway", "description", "root_password",
+                   "disk_gib", "mounts"}
         extra = set(b) - allowed
         if extra:
             raise v.ValidationError(sorted(extra)[0], "cannot be changed")
-        res = await ctx.run(agent.call, "ct.update", timeout=120, name=name, changes=b)
+        res = await ctx.run(agent.call, "ct.update", timeout=1900 if "disk_gib" in b else 120, name=name, changes=b)
         ctx.audit(req, "ct.update", name, changes=sorted(b))
         ctx.bus.event("info", "ct", f"Container {name} reconfigured", f"ct:{name}", name, req.username)
         changed(name, "update")

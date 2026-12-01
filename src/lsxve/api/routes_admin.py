@@ -36,6 +36,12 @@ def register(ctx: Ctx) -> None:
         ctx.bus.event(sev, "host", msg, "host", host(), req.username)
 
     # -- maintenance mode -------------------------------------------------
+    def running_cts() -> list:
+        try:
+            return [c for c in ctx.agent.call("ct.list", timeout=60) if c.get("state") in ("running", "frozen")]
+        except Exception:  # noqa: BLE001  (LXC not installed / agent down: nothing to stop)
+            return []
+
     @handler
     async def maint_get(req: Request) -> Response:
         m = ctx.maintenance()
@@ -45,7 +51,8 @@ def register(ctx: Ctx) -> None:
                        if x["state"] in ("running", "paused")]
         except Exception:  # noqa: BLE001
             pass
-        return json_response({**m, "enabled": bool(m.get("enabled")), "running_vms": running})
+        return json_response({**m, "enabled": bool(m.get("enabled")), "running_vms": running,
+                              "running_cts": [{"name": c["name"]} for c in await ctx.run(running_cts)]})
 
     @handler
     async def maint_put(req: Request) -> Response:
@@ -61,17 +68,32 @@ def register(ctx: Ctx) -> None:
             return json_response({"enabled": False})
         vms = await ctx.run(hv.list_vms)
         running = [x for x in vms if x["state"] in ("running", "paused")]
-        if running and not evacuate:
-            raise HTTPError(409, f"{len(running)} virtual machine(s) are powered on. Power them off first or choose "
-                                 "to shut them down.", "vms_running")
+        cts = await ctx.run(running_cts)
+        if (running or cts) and not evacuate:
+            what = " and ".join(x for x in (f"{len(running)} virtual machine(s)" if running else "",
+                                            f"{len(cts)} container(s)" if cts else "") if x)
+            raise HTTPError(409, f"{what} are powered on. Power them off first or choose to shut them down.",
+                            "vms_running")
         ctx.audit(req, "host.maintenance.enter", host(), shutdown_vms=evacuate)
 
         def run(tc):
             # block new power-ons first, then shut the guests down (no vMotion on a standalone host)
             _write_json(config.MAINTENANCE_FILE, {"enabled": True, "changed": int(time.time()), "by": user,
-                                                  "entering": bool(running)})
+                                                  "entering": bool(running or cts)})
+            total = max(1, len(running) + len(cts))
+            for i, ct in enumerate(cts):
+                tc.progress(int(90 * i / total), f"Shutting down container {ct['name']}")
+                try:
+                    ctx.agent.call("ct.action", timeout=180, name=ct["name"],
+                                   action="stop" if ct["state"] == "frozen" else "shutdown")
+                    st = ctx.agent.call("ct.get", timeout=60, name=ct["name"]).get("state")
+                    if st not in ("stopped",):
+                        ctx.agent.call("ct.action", timeout=120, name=ct["name"], action="stop")
+                except Exception as e:  # noqa: BLE001
+                    ctx.bus.event("warning", "container", f"Maintenance mode: shutting down {ct['name']} failed: {e}",
+                                  ct["name"], ct["name"], user)
             for i, vm in enumerate(running):
-                tc.progress(int(90 * i / max(1, len(running))), f"Shutting down {vm['name']}")
+                tc.progress(int(90 * (len(cts) + i) / total), f"Shutting down {vm['name']}")
                 try:
                     if vm["state"] == "paused":
                         hv.power(vm["uuid"], "poweroff")
@@ -149,6 +171,28 @@ def register(ctx: Ctx) -> None:
         await ctx.run(ctx.alarms.evaluate)
         return json_response({"alarms": ctx.alarms.list(), "settings": s})
 
+    @handler
+    async def alarm_email_get(req: Request) -> Response:
+        return json_response(ctx.alarms.email_settings())
+
+    @handler
+    async def alarm_email_put(req: Request) -> Response:
+        res = ctx.alarms.save_email(req.json())
+        ctx.audit(req, "alarm.email", host(), enabled=res["enabled"], recipients=res["recipients"])
+        event(req, "Alarm e-mail notification settings changed")
+        return json_response(res)
+
+    @handler
+    async def alarm_email_test(req: Request) -> Response:
+        try:
+            await ctx.run(ctx.alarms.send_test)
+        except v.ValidationError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPError(502, f"The test message could not be sent: {e}", "smtp_failed")
+        ctx.audit(req, "alarm.email.test", host())
+        return json_response({"message": "Test message sent"})
+
     # -- agent-backed host settings ----------------------------------------
     def agent_get(op: str):
         @handler
@@ -160,7 +204,7 @@ def register(ctx: Ctx) -> None:
         @handler
         async def h(req: Request) -> Response:
             args = build(req.json())
-            safe = {k: ("***" if k == "community" else val) for k, val in args.items()}
+            safe = {k: val for k, val in args.items() if k not in ("community", "users", "traps", "ca_pem")}
             try:
                 res = await ctx.run(ctx.agent.call, op, timeout=timeout, **args)
             except Exception:
@@ -175,12 +219,12 @@ def register(ctx: Ctx) -> None:
         t = b.get("targets", [])
         if not isinstance(t, list):
             raise v.ValidationError("targets", "must be a list")
-        return {"targets": t}
+        return {"targets": t, "severity": b.get("severity") or "debug", "ca_pem": b.get("ca_pem")}
 
     def snmp_args(b):
         return {"enabled": v.boolean(v.require(b, "enabled"), "enabled"), "community": b.get("community") or None,
                 "sources": b.get("sources") or [], "location": b.get("location") or "",
-                "contact": b.get("contact") or ""}
+                "contact": b.get("contact") or "", "users": b.get("users"), "traps": b.get("traps")}
 
     # -- account lockout (local web UI accounts) ---------------------------
     @handler
@@ -261,6 +305,9 @@ def register(ctx: Ctx) -> None:
     r.add("GET", "/api/v1/alarms", alarms_get, "host.view")
     r.add("POST", "/api/v1/alarms/{id}/ack", alarm_ack, "host.config")
     r.add("PUT", "/api/v1/alarms/settings", alarm_settings, "host.config")
+    r.add("GET", "/api/v1/alarms/email", alarm_email_get, "host.config")
+    r.add("PUT", "/api/v1/alarms/email", alarm_email_put, "host.config")
+    r.add("POST", "/api/v1/alarms/email/test", alarm_email_test, "host.config")
     r.add("GET", "/api/v1/host/syslog", agent_get("host.get_syslog"), "host.view")
     r.add("PUT", "/api/v1/host/syslog", agent_set("host.set_syslog", "host.syslog", "Remote syslog configuration changed",
                                                   syslog_args), "host.config")

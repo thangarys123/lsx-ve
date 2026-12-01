@@ -447,8 +447,13 @@ def parse_serials(root: ET.Element) -> List[dict]:
         t = el.find("target")
         src = el.find("source")
         port = int(t.get("port", "0")) if t is not None else 0
-        out.append({"port": port, "type": el.get("type"), "path": src.get("path") if src is not None else None,
-                    "console": el.get("type") == "pty" and port == 0})
+        item = {"port": port, "type": el.get("type"), "path": src.get("path") if src is not None else None,
+                "console": el.get("type") == "pty" and port == 0}
+        if el.get("type") == "tcp" and src is not None:
+            pr = el.find("protocol")
+            item.update({"host": src.get("host"), "service": int(src.get("service") or 0), "mode": src.get("mode"),
+                         "protocol": pr.get("type") if pr is not None else "raw"})
+        out.append(item)
     return sorted(out, key=lambda x: x["port"])
 
 
@@ -499,9 +504,12 @@ def pending_changes(cfg: dict, live: dict) -> List[str]:
     if (cv.get("model") or None) != (lv.get("model") or None) or (
             cv.get("vram_mib") and lv.get("vram_mib") and cv["vram_mib"] != lv["vram_mib"]):
         out.append("video card")
-    key = lambda s: [(x["port"], x["type"], x["path"] if x["type"] == "file" else None) for x in s]
+    key = lambda s: [(x["port"], x["type"], x["path"] if x["type"] == "file" else None, x.get("host"), x.get("service"))
+                     for x in s]
     if key(cfg.get("serials") or []) != key(live.get("serials") or []):
         out.append("serial ports")
+    if usb_controller_kind(cfg.get("usb_controllers") or []) != usb_controller_kind(live.get("usb_controllers") or []):
+        out.append("USB controller")
     if bool(cfg.get("sound")) != bool(live.get("sound")):
         out.append("sound card " + ("on" if cfg.get("sound") else "off"))
     if bool(cfg.get("hide_hypervisor")) != bool(live.get("hide_hypervisor")):
@@ -516,6 +524,26 @@ def build_serial_file(port: int, path: str) -> ET.Element:
     t = _sub(el, "target", type="isa-serial", port=port)
     _sub(t, "model", name="isa-serial")
     return el
+
+
+def build_serial_tcp(port: int, host: str, service: int, protocol: str = "telnet") -> ET.Element:
+    """A network serial port (ESXi "Use network", direction client): QEMU connects out to a serial concentrator /
+    vSPC / terminal server (raw TCP or telnet) and reconnects every 10 s when the connection drops. Nothing listens on
+    the host, so no firewall port is opened."""
+    el = ET.Element("serial", {"type": "tcp"})
+    src = _sub(el, "source", mode="connect", host=host, service=service)
+    _sub(src, "reconnect", enabled="yes", timeout="10")
+    _sub(el, "protocol", type=protocol)
+    t = _sub(el, "target", type="isa-serial", port=port)
+    _sub(t, "model", name="isa-serial")
+    return el
+
+
+def serial_element(sp: dict) -> ET.Element:
+    """The device XML of an existing serial port (parse_serials item), for detaching it."""
+    if sp["type"] == "tcp":
+        return build_serial_tcp(sp["port"], sp["host"], sp["service"], sp.get("protocol") or "raw")
+    return build_serial_file(sp["port"], sp["path"])
 
 
 def set_vcpus(dom: ET.Element, vcpus: int, hotadd: bool, vmax: int) -> None:
@@ -539,6 +567,37 @@ def set_vcpus(dom: ET.Element, vcpus: int, hotadd: bool, vmax: int) -> None:
 
 
 HV_VENDOR_ID = "LSXVEHOST000"   # 12 characters, any value other than the KVM / Hyper-V defaults
+
+
+USB_CONTROLLERS = {"usb3": "qemu-xhci", "usb2": "ich9-ehci1", "none": None}
+
+
+def usb_controller_kind(models: List[str]) -> str:
+    if not models or models == ["none"]:
+        return "none"
+    return "usb3" if any("xhci" in m for m in models) else "usb2"
+
+
+def set_usb_controller(root: ET.Element, kind: str) -> None:
+    """USB 3.1 (xHCI), USB 2.0 (EHCI) or no USB controller (ESXi: add / remove the USB controller). Without a
+    controller the USB tablet goes too: the console mouse is then a relative PS/2 mouse."""
+    dev = root.find("devices")
+    for c in dev.findall("controller"):
+        if c.get("type") == "usb":
+            dev.remove(c)
+    tablets = [i for i in dev.findall("input") if i.get("bus") == "usb"]
+    model = USB_CONTROLLERS[kind]
+    if model is None:
+        for i in tablets:
+            dev.remove(i)
+        ET.SubElement(dev, "controller", {"type": "usb", "model": "none"})
+        return
+    attrs = {"type": "usb", "index": "0", "model": model}
+    if model == "qemu-xhci":
+        attrs["ports"] = "15"
+    ET.SubElement(dev, "controller", attrs)
+    if not tablets:
+        ET.SubElement(dev, "input", {"type": "tablet", "bus": "usb"})
 
 
 def set_hide_hypervisor(root: ET.Element, on: bool) -> None:
@@ -667,6 +726,17 @@ def build_volume(name: str, capacity: int, fmt: str, thick: bool) -> str:
     return tostring(v)
 
 
+def chap_usage(pool: str) -> str:
+    return f"lsxve-iscsi-{pool}"
+
+
+def build_chap_secret(pool: str) -> str:
+    sec = ET.Element("secret", {"ephemeral": "no", "private": "yes"})
+    _sub(sec, "description", f"LSX-VE iSCSI CHAP secret of datastore {pool}")
+    _sub(_sub(sec, "usage", type="iscsi"), "target", chap_usage(pool))
+    return tostring(sec)
+
+
 def build_pool(spec: dict) -> str:
     p = ET.Element("pool", {"type": spec["type"]})
     _sub(p, "name", spec["name"])
@@ -687,6 +757,11 @@ def build_pool(spec: dict) -> str:
     elif t == "iscsi":
         _sub(src, "host", name=spec["host"], port=spec.get("port", 3260))
         _sub(src, "device", path=spec["iqn"])
+        if spec.get("initiator"):
+            _sub(_sub(src, "initiator"), "iqn", name=spec["initiator"])
+        if spec.get("chap_user"):
+            auth = _sub(src, "auth", type="chap", username=spec["chap_user"])
+            _sub(auth, "secret", usage=chap_usage(spec["name"]))
         _sub(tgt, "path", "/dev/disk/by-path")
     return tostring(p)
 

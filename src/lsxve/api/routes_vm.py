@@ -201,6 +201,8 @@ def register(ctx: Ctx) -> None:
             ch["hide_hypervisor"] = v.boolean(b["hide_hypervisor"], "hide_hypervisor")
         if "sound" in b:
             ch["sound"] = v.boolean(b["sound"], "sound")
+        if "usb_controller" in b:
+            ch["usb_controller"] = v.choice(b["usb_controller"], "usb_controller", domxml.USB_CONTROLLERS)
         if "add_disks" in b:
             ch["add_disks"] = v.list_of(b["add_disks"], "add_disks", _disk, 8)
         if "remove_disks" in b:
@@ -219,10 +221,14 @@ def register(ctx: Ctx) -> None:
             def ser(x, f):
                 if not isinstance(x, dict):
                     raise v.ValidationError(f, "must be an object")
+                if x.get("type") == "network":
+                    return {"type": "network", "host": v.host_or_ip(x.get("host"), f + ".host"),
+                            "port": v.integer(x.get("port"), f + ".port", 1, 65535),
+                            "protocol": v.choice(x.get("protocol", "telnet"), f + ".protocol", ("telnet", "raw"))}
                 fn = v.string(x.get("file"), f + ".file", 1, 120, v.RE_FILENAME)
                 if not re.search(r"\.(log|txt|out)$", fn, re.I):
                     raise v.ValidationError(f + ".file", "serial output file must end in .log, .txt or .out")
-                return {"datastore": v.name(x.get("datastore"), f + ".datastore"), "file": fn}
+                return {"type": "file", "datastore": v.name(x.get("datastore"), f + ".datastore"), "file": fn}
             ch["add_serials"] = v.list_of(b["add_serials"], "add_serials", ser, 3)
         if "remove_serials" in b:
             ch["remove_serials"] = v.list_of(b["remove_serials"], "remove_serials",

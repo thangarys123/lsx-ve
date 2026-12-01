@@ -54,10 +54,12 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   Datacenter; desktop Windows ignores the new memory). Memory cannot be hot removed; reductions apply at the
   next power on, when hot-added DIMMs are folded into the boot memory. Enabling or disabling it needs a
   power cycle.
-* Serial ports: besides the VM console (COM1), up to three serial ports can write their output to a file on
-  a directory or NFS datastore. Physical serial ports, named pipes and network (telnet) serial ports are not
-  implemented, and serial ports are added or removed only while the VM is powered off.
-* The USB controller is fixed (USB 3.1 xHCI, present in every VM); there is no USB 2.0 / no-controller choice.
+* Serial ports: besides the VM console (COM1), up to three serial ports write their output to a file on a
+  directory or NFS datastore, or connect out to a network serial concentrator (telnet / raw TCP, client mode).
+  Physical serial ports, named pipes and listening (server) network ports are not implemented, and serial
+  ports are added or removed only while the VM is powered off.
+* USB controller: USB 3.1 xHCI (default), USB 2.0 EHCI or none. Without a controller the console mouse is a
+  relative PS/2 mouse and USB devices cannot be passed through.
 * Laptops as hosts: the host never suspends or hibernates (lid switch, sleep keys and idle are ignored by
   systemd-logind, sleep targets are masked). The DCUI switches the display off after 10 idle minutes
   (`console_blank_minutes` in `/etc/lsxve/lsxve.conf`; -1 = 10 on laptops / never elsewhere, 0 = never)
@@ -88,7 +90,7 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * Directory backend only: a snapshot or clone is a full copy of the root filesystem, and the
   container must be stopped for snapshots, restores and clones. No ZFS/Btrfs/LVM-thin backends.
 * A container's disk size is set at creation (ext4 disk image, LXC "loop" backend; 0 = directory
-  without a limit). It cannot be changed later from the web console. The image is thin (sparse),
+  without a limit). It can be grown (container stopped; e2fsck + resize2fs), not shrunk. The image is thin (sparse),
   so the datastore can be overcommitted; creation only checks that the size is free right now.
   Root password and network files inside an image are written only while the container is stopped.
 * A container gets its root password at creation (required, no strength rules). It can be started only after the
@@ -104,7 +106,10 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   does not GPG-verify the image. Offline: upload a rootfs tarball to the ISO library.
 * All unprivileged containers share the same uid/gid range (100000–165535), as on Proxmox VE.
   Isolation between containers relies on namespaces and cgroups, not on separate ranges.
-* No per-container CPU/memory charts, no bind mounts or device passthrough in the UI, no
+* Bind mounts ("mount points") only from directories under the datastore paths (/lsxve/datastores/,
+  /lsxve/iso/, /srv/, /mnt/, /data/), applied at the next start; in unprivileged containers the files keep
+  their host owner (shown as nobody unless it is in the mapped range).
+* No per-container CPU/memory charts, no device passthrough in the UI, no
   OCI/Docker images (Podman is not included), no live migration.
 * Container processes run in the host's `unconfined_service_t` SELinux domain; LXC has no
   SELinux policy in Rocky Linux 9. Use unprivileged containers.
@@ -112,8 +117,8 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 ## Storage
 
 * Formatting supports XFS, ext4 and LVM VG on a whole disk. There is no partition editor.
-* NFS and iSCSI datastores are libvirt pools. Multipath and CHAP authentication for iSCSI are
-  not exposed.
+* NFS and iSCSI datastores are libvirt pools. iSCSI supports one-way CHAP (secret in libvirt's secret
+  store) and a custom initiator IQN; multipath and mutual CHAP are not exposed.
 * LVM thin pools are shown, but there is no UI to create them.
 
 ## Networking
@@ -140,13 +145,15 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   Rocky Linux and EPEL repositories, so the host needs access to those mirrors. A new kernel runs after
   a restart, which only the administrator starts. Packages the ISO does not carry (added with
   `dnf install`) are updated with `dnf update` as usual.
-* Remote syslog forwards everything (no per-facility filter); no TLS syslog. SNMP is v2c read-only with a
-  community and source networks; there is no SNMPv3 and no trap configuration. Alarms are shown in the UI,
-  the event log and syslog; there are no e-mail or script alarm actions.
+* Remote syslog: UDP, TCP or TLS (rsyslog-gnutls, server certificate checked against the system CAs or a
+  pasted CA), filtered by minimum severity; no per-facility filter. SNMP is read-only: a v2c community with
+  source networks and/or SNMPv3 users (authPriv, SHA-2 + AES); v2c traps for the agent's own events
+  (coldStart, authentication failure, link up/down), not for LSX-VE alarms. Alarms are shown in the UI, the
+  event log and syslog and can send e-mail (SMTP, STARTTLS/TLS); there are no script alarm actions.
 * Active Directory / LDAP authentication is not implemented. Users are local LSX-VE accounts.
 * Lockdown mode has no exception-user list. In strict mode the host can be recovered only from the web
   console (or by booting a rescue system).
-* Maintenance mode shuts guests down (no live migration on a standalone host) and blocks power-on of VMs
-  and containers; running containers are not stopped automatically.
+* Maintenance mode shuts VMs and containers down (no live migration on a standalone host) and blocks
+  their power-on.
 * Built-in TLS certificate: RSA self-signed. There is no ACME (Let's Encrypt) client, so import
   your own certificate instead.

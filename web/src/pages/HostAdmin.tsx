@@ -69,6 +69,7 @@ export function MaintenanceDialog({ onClose }: { onClose: () => void }) {
   const [shut, setShut] = useState(false);
   const { run } = useAction();
   const running: any[] = data?.running_vms ?? [];
+  const cts: any[] = data?.running_cts ?? [];
   if (data?.enabled) {
     return <Confirm title="Exit maintenance mode" message="Allow virtual machines to be powered on again?" confirmLabel="Exit maintenance mode"
       onConfirm={() => run(() => api.put("/api/v1/host/maintenance", { enabled: false }), "Exited maintenance mode")} onClose={onClose} />;
@@ -78,14 +79,15 @@ export function MaintenanceDialog({ onClose }: { onClose: () => void }) {
       onConfirm={() => run(() => api.put("/api/v1/host/maintenance", { enabled: true, shutdown_vms: shut }))}
       message={<>
         <p>In maintenance mode no virtual machine or container can be powered on and VM autostart is skipped. Use it before
-          firmware upgrades, hardware changes or disk work. There is no live migration on a standalone host: running VMs must be shut down.</p>
+          firmware upgrades, hardware changes or disk work. There is no live migration on a standalone host: running VMs and containers must be shut down.</p>
         <ErrorBox error={error} />
-        {running.length > 0 ? (
+        {running.length + cts.length > 0 ? (
           <div className="alert warn"><Icon name="warn" /><div className="grow">
-            <b>{running.length} virtual machine(s) are powered on:</b> {running.map((v) => v.name).join(", ")}
-            <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={shut} onChange={(e) => setShut(e.target.checked)} /> Shut down the guests (power off after 3 minutes if they do not respond)</label>
+            {running.length > 0 && <div><b>{running.length} virtual machine(s) are powered on:</b> {running.map((v) => v.name).join(", ")}</div>}
+            {cts.length > 0 && <div><b>{cts.length} container(s) are running:</b> {cts.map((c) => c.name).join(", ")}</div>}
+            <label className="check" style={{ marginTop: 6 }}><input type="checkbox" checked={shut} onChange={(e) => setShut(e.target.checked)} /> Shut them down (VMs are powered off after 3 minutes, containers are stopped after 90 seconds if they do not respond)</label>
           </div></div>
-        ) : data && <div className="small muted">No virtual machines are powered on.</div>}
+        ) : data && <div className="small muted">No virtual machines or containers are running.</div>}
       </>} />
   );
 }
@@ -145,7 +147,52 @@ export function AlarmsTab() {
         {def("uplink", "Network uplink connectivity", <div className="small muted">Critical when all uplinks of a virtual switch are down, warning when redundancy is lost.</div>)}
         {def("certificate", "Host certificate expiration", <>{num("certificate", "warning_days", "Warn days before expiry", "days", 365)}</>)}
       </div>
+      {!ro && <AlarmEmailPanel />}
     </>
+  );
+}
+
+/** Alarm action "send a notification e-mail" (SMTP). */
+function AlarmEmailPanel() {
+  const { data, error, reload } = useAsync(() => api.get("/api/v1/alarms/email"));
+  const { run, busy } = useAction();
+  const [f, setF] = useState<any>(null);
+  useEffect(() => { if (data) setF({ ...data, recipients: (data.recipients ?? []).join(", "), password: "" }); }, [data]);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!f) return null;
+  const set = (k: string, val: any) => setF({ ...f, [k]: val });
+  const body = () => ({ ...f, recipients: f.recipients.split(/[\s,;]+/).filter(Boolean), password: f.password || undefined });
+  return (
+    <Panel title={<label className="check" style={{ margin: 0 }}><input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Send alarm e-mails</label>} icon="mail">
+      <div className="form">
+        <div className="small muted">A triggered alarm (and optionally its clearing) is sent to these addresses, like the ESXi alarm action "Send a notification e-mail".</div>
+        <div className="grid c3">
+          <Field label="SMTP server"><input type="text" value={f.server} placeholder="smtp.example.com" onChange={(e) => set("server", e.target.value)} /></Field>
+          <Field label="Port"><input type="number" min={1} max={65535} value={f.port} onChange={(e) => set("port", Number(e.target.value))} /></Field>
+          <Field label="Security">
+            <select value={f.security} onChange={(e) => { const s = e.target.value; setF({ ...f, security: s, port: s === "tls" ? 465 : s === "starttls" ? 587 : 25 }); }}>
+              <option value="starttls">STARTTLS</option><option value="tls">TLS (SMTPS)</option><option value="none">None</option>
+            </select>
+          </Field>
+          <Field label="User name" help="Empty: no SMTP authentication."><input type="text" autoComplete="off" value={f.username} onChange={(e) => set("username", e.target.value)} /></Field>
+          <Field label="Password" help={f.password_set ? "A password is stored. Leave empty to keep it." : undefined}><input type="password" autoComplete="new-password" value={f.password} disabled={!f.username} onChange={(e) => set("password", e.target.value)} /></Field>
+          <Field label="Sender address"><input type="text" value={f.sender} placeholder="lsxve@example.com" onChange={(e) => set("sender", e.target.value)} /></Field>
+        </div>
+        <Field label="Recipients" help="Comma separated, up to 10."><input type="text" value={f.recipients} placeholder="admin@example.com" onChange={(e) => set("recipients", e.target.value)} /></Field>
+        <div className="row" style={{ gap: 16 }}>
+          <Field label="Send for">
+            <select value={f.min_severity} onChange={(e) => set("min_severity", e.target.value)}>
+              <option value="warning">Warning and critical alarms</option><option value="critical">Critical alarms only</option>
+            </select>
+          </Field>
+          <label className="check"><input type="checkbox" checked={f.on_clear} onChange={(e) => set("on_clear", e.target.checked)} /> Also when an alarm is cleared</label>
+        </div>
+        <div className="btn-group">
+          <Btn kind="primary" disabled={busy} onClick={() => run(() => api.put("/api/v1/alarms/email", body()), "Alarm e-mail settings saved").then((r: any) => r && reload())}>Save</Btn>
+          <Btn icon="mail" disabled={busy || !data?.server} onClick={() => run(() => api.post("/api/v1/alarms/email/test"), "Test message sent")}>Send test message</Btn>
+        </div>
+      </div>
+    </Panel>
   );
 }
 
@@ -247,25 +294,39 @@ function SyslogPanel() {
   const { data, error, reload } = useAsync(() => api.get("/api/v1/host/syslog"));
   const { run, busy } = useAction();
   const [t, setT] = useState<any[]>([]);
-  useEffect(() => { if (data) setT(data.targets); }, [data]);
+  const [sev, setSev] = useState("debug");
+  const [ca, setCa] = useState("");
+  useEffect(() => { if (data) { setT(data.targets); setSev(data.severity ?? "debug"); setCa(""); } }, [data]);
   const ro = !can("host.config") || !data?.available;
   return (
     <Panel title="Remote syslog" icon="log">
       <ErrorBox error={error} onRetry={reload} />
       {data && <div className="form">
         {!data.available && <div className="alert warn"><Icon name="warn" /><div>rsyslog is not installed on this host.</div></div>}
-        <div className="small muted">All host log messages (LSX-VE, hypervisor, kernel, alarms) are forwarded to these servers (ESXi Syslog.global.logHost). Up to 4 servers.</div>
+        <div className="small muted">Host log messages (LSX-VE, hypervisor, kernel, alarms) are forwarded to these servers (ESXi Syslog.global.logHost: udp://, tcp://, ssl://). Up to 4 servers.</div>
+        <Field label="Forward messages">
+          <select value={sev} disabled={ro} onChange={(e) => setSev(e.target.value)}>
+            <option value="debug">All messages</option><option value="info">Info and above</option><option value="notice">Notice and above</option>
+            <option value="warning">Warning and above</option><option value="err">Errors and above</option><option value="crit">Critical only</option>
+          </select>
+        </Field>
         {t.map((x, i) => (
           <div key={i} className="row" style={{ gap: 6 }}>
             <input type="text" placeholder="syslog.example.com" value={x.host} disabled={ro} onChange={(e) => setT(t.map((y, j) => j === i ? { ...y, host: e.target.value } : y))} style={{ flex: 1 }} />
-            <select value={x.protocol} disabled={ro} style={{ width: 80 }} onChange={(e) => setT(t.map((y, j) => j === i ? { ...y, protocol: e.target.value } : y))}><option value="udp">UDP</option><option value="tcp">TCP</option></select>
+            <select value={x.protocol} disabled={ro} style={{ width: 80 }} onChange={(e) => { const pr = e.target.value; setT(t.map((y, j) => j === i ? { ...y, protocol: pr, port: pr === "tls" ? 6514 : (y.port === 6514 ? 514 : y.port) } : y)); }}><option value="udp">UDP</option><option value="tcp">TCP</option><option value="tls" disabled={!data.tls_available}>TLS</option></select>
+            {x.protocol === "tls" && <label className="check nowrap" title="Check the server certificate (CA and server name)"><input type="checkbox" checked={x.verify !== false} disabled={ro} onChange={(e) => setT(t.map((y, j) => j === i ? { ...y, verify: e.target.checked } : y))} /> Verify</label>}
             <input type="number" value={x.port} min={1} max={65535} disabled={ro} style={{ width: 90 }} onChange={(e) => setT(t.map((y, j) => j === i ? { ...y, port: Number(e.target.value) } : y))} />
             <Btn icon="trash" disabled={ro} title="Remove" onClick={() => setT(t.filter((_, j) => j !== i))} />
           </div>
         ))}
+        {t.some((x) => x.protocol === "tls") && <Field label="CA certificate for TLS (PEM)" help={data.ca_set ? "A custom CA is stored. Paste a new one to replace it; leave empty to keep it." : "Empty: the system CA store (public CAs). Paste your CA for a private syslog server."}>
+          <textarea className="mono small" rows={4} value={ca} disabled={ro} placeholder="-----BEGIN CERTIFICATE-----" onChange={(e) => setCa(e.target.value)} />
+        </Field>}
+        {!data.tls_available && <div className="small muted">TLS needs the rsyslog-gnutls package (installed with the LSX-VE update).</div>}
         <div className="btn-group">
-          <Btn icon="plus" disabled={ro || t.length >= 4} onClick={() => setT([...t, { host: "", port: 514, protocol: "udp" }])}>Add server</Btn>
-          <Btn kind="primary" disabled={ro || busy} onClick={() => run(() => api.put("/api/v1/host/syslog", { targets: t }), "Remote syslog saved").then(reload)}>Save</Btn>
+          <Btn icon="plus" disabled={ro || t.length >= 4} onClick={() => setT([...t, { host: "", port: 514, protocol: "udp", verify: true }])}>Add server</Btn>
+          <Btn kind="primary" disabled={ro || busy} onClick={() => run(() => api.put("/api/v1/host/syslog", { targets: t, severity: sev, ca_pem: ca || undefined }), "Remote syslog saved").then(reload)}>Save</Btn>
+          {data.ca_set && <Btn disabled={ro || busy} onClick={() => run(() => api.put("/api/v1/host/syslog", { targets: t, severity: sev, ca_pem: "" }), "Custom CA removed").then(reload)}>Use system CAs</Btn>}
         </div>
       </div>}
     </Panel>
@@ -277,18 +338,27 @@ function SnmpPanel() {
   const { data, error, reload } = useAsync(() => api.get("/api/v1/host/snmp"));
   const { run, busy } = useAction();
   const [f, setF] = useState<any>({ enabled: false, community: "", sources: "", location: "", contact: "" });
-  useEffect(() => { if (data) setF({ enabled: data.enabled, community: "", sources: (data.sources ?? []).join(", "), location: data.location ?? "", contact: data.contact ?? "" }); }, [data]);
+  const [users, setUsers] = useState<any[]>([]);
+  const [traps, setTraps] = useState<any[]>([]);
+  const [dropCommunity, setDropCommunity] = useState(false);
+  useEffect(() => {
+    if (!data) return;
+    setF({ enabled: data.enabled, community: "", sources: (data.sources ?? []).join(", "), location: data.location ?? "", contact: data.contact ?? "" });
+    setUsers((data.users ?? []).map((u: any) => ({ ...u, auth_password: "", priv_password: "", stored: true })));
+    setTraps(data.traps ?? []); setDropCommunity(false);
+  }, [data]);
   const ro = !can("host.config") || !data?.available;
   return (
     <Panel title="SNMP agent" icon="monitor">
       <ErrorBox error={error} onRetry={reload} />
       {data && <div className="form">
         {!data.available && <div className="alert warn"><Icon name="warn" /><div>net-snmp is not installed on this host.</div></div>}
-        <div className="kv"><div>Agent</div><div><span className={`status ${data.running ? "running" : "shutoff"}`}>{data.running ? "Running" : "Stopped"}</span> <span className="small muted">SNMP v2c, read-only, UDP 161</span></div></div>
+        <div className="kv"><div>Agent</div><div><span className={`status ${data.running ? "running" : "shutoff"}`}>{data.running ? "Running" : "Stopped"}</span> <span className="small muted">SNMP v2c / v3, read-only, UDP 161</span></div></div>
         <label className="check"><input type="checkbox" checked={f.enabled} disabled={ro} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Enable SNMP agent</label>
-        <Field label="Read-only community" help={data.community_set ? "A community is set. Leave empty to keep it." : "6–32 characters: letters, digits, . _ ~ -"}>
-          <input type="password" autoComplete="off" value={f.community} disabled={ro} onChange={(e) => setF({ ...f, community: e.target.value })} />
+        <Field label="Read-only community (v2c)" help={data.community_set ? "A community is set. Leave empty to keep it." : "6–32 characters: letters, digits, . _ ~ -. Empty: no v2c access (SNMPv3 users only)."}>
+          <input type="password" autoComplete="off" value={f.community} disabled={ro || dropCommunity} onChange={(e) => setF({ ...f, community: e.target.value })} />
         </Field>
+        {data.community_set && <label className="check"><input type="checkbox" checked={dropCommunity} disabled={ro} onChange={(e) => setDropCommunity(e.target.checked)} /> Remove the community (no SNMP v2c queries)</label>}
         <Field label="Allowed source networks" help="Comma separated, e.g. 10.0.0.0/8, 192.168.1.10/32. The firewall opens UDP 161 only while the agent is enabled.">
           <input type="text" value={f.sources} disabled={ro} onChange={(e) => setF({ ...f, sources: e.target.value })} />
         </Field>
@@ -296,8 +366,37 @@ function SnmpPanel() {
           <Field label="Location"><input type="text" value={f.location} disabled={ro} onChange={(e) => setF({ ...f, location: e.target.value })} /></Field>
           <Field label="Contact"><input type="text" value={f.contact} disabled={ro} onChange={(e) => setF({ ...f, contact: e.target.value })} /></Field>
         </div>
+        <Field label="SNMPv3 users (read-only, authentication + encryption)" help="Passwords: 8-64 characters without spaces or quotes. Leave them empty to keep the stored ones.">
+          <div className="form" style={{ gap: 6 }}>
+            {users.map((u, i) => (
+              <div key={i} className="row" style={{ gap: 6 }}>
+                <input type="text" placeholder="user" value={u.name} disabled={ro || u.stored} style={{ width: 110 }} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
+                <select value={u.auth} disabled={ro} style={{ width: 100 }} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, auth: e.target.value } : x))}><option>SHA-256</option><option>SHA-512</option><option>SHA</option></select>
+                <input type="password" autoComplete="new-password" placeholder={u.stored ? "auth (kept)" : "auth password"} value={u.auth_password} disabled={ro} style={{ flex: 1 }} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, auth_password: e.target.value } : x))} />
+                <span className="small muted">AES</span>
+                <input type="password" autoComplete="new-password" placeholder={u.stored ? "privacy (kept)" : "privacy password"} value={u.priv_password} disabled={ro} style={{ flex: 1 }} onChange={(e) => setUsers(users.map((x, j) => j === i ? { ...x, priv_password: e.target.value } : x))} />
+                <Btn icon="trash" disabled={ro} title="Remove" onClick={() => setUsers(users.filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            <div><Btn icon="plus" size="sm" kind="outline" disabled={ro || users.length >= 8} onClick={() => setUsers([...users, { name: "", auth: "SHA-256", priv: "AES", auth_password: "", priv_password: "" }])}>Add user</Btn></div>
+          </div>
+        </Field>
+        <Field label="Trap targets (SNMP v2c)" help="The agent sends coldStart, authentication failure and link up / down traps to these receivers.">
+          <div className="form" style={{ gap: 6 }}>
+            {traps.map((t, i) => (
+              <div key={i} className="row" style={{ gap: 6 }}>
+                <input type="text" placeholder="nms.example.com" value={t.host} disabled={ro} style={{ flex: 1 }} onChange={(e) => setTraps(traps.map((x, j) => j === i ? { ...x, host: e.target.value } : x))} />
+                <input type="number" min={1} max={65535} value={t.port} disabled={ro} style={{ width: 80 }} onChange={(e) => setTraps(traps.map((x, j) => j === i ? { ...x, port: Number(e.target.value) } : x))} />
+                <input type="password" autoComplete="off" placeholder="community" value={t.community} disabled={ro} style={{ width: 130 }} onChange={(e) => setTraps(traps.map((x, j) => j === i ? { ...x, community: e.target.value } : x))} />
+                <Btn icon="trash" disabled={ro} title="Remove" onClick={() => setTraps(traps.filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            <div><Btn icon="plus" size="sm" kind="outline" disabled={ro || traps.length >= 4} onClick={() => setTraps([...traps, { host: "", port: 162, community: "" }])}>Add trap target</Btn></div>
+          </div>
+        </Field>
         <div><Btn kind="primary" disabled={ro || busy} onClick={() => run(() => api.put("/api/v1/host/snmp", {
-          ...f, sources: f.sources.split(/[\s,]+/).filter(Boolean), community: f.community || null,
+          ...f, sources: f.sources.split(/[\s,]+/).filter(Boolean), community: dropCommunity ? "" : (f.community || null),
+          users: users.map(({ stored, ...u }) => u), traps,
         }), "SNMP configuration saved").then(reload)}>Save</Btn></div>
       </div>}
     </Panel>

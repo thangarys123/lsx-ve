@@ -76,6 +76,7 @@
     "net-tools",
     "nload",
     "rsyslog",
+    "rsyslog-gnutls",
     "logrotate",
     "net-snmp",
     "tar",
@@ -92,7 +93,8 @@
     "nano",
     "mc",
     "net-tools",
-    "cifs-utils"
+    "cifs-utils",
+    "rsyslog-gnutls"
   ],
   "exclude": [
     "^cockpit",

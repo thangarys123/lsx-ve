@@ -36,6 +36,7 @@ REQUIRED: Dict[str, str] = {
     # storage
     "lsblk": "disk inventory", "blkid": "disk inventory", "findmnt": "mount inventory",
     "parted": "disk formatting", "partprobe": "disk formatting", "sfdisk": "disk formatting",
+    "e2fsck": "container disk grow", "resize2fs": "container disk grow",
     "wipefs": "disk formatting", "mkfs.xfs": "disk formatting", "mkfs.ext4": "disk formatting",
     "lvm": "LVM datastores", "pvs": "LVM", "vgs": "LVM", "lvs": "LVM", "pvcreate": "LVM", "vgcreate": "LVM",
     "mount": "NFS/iSCSI datastores", "umount": "datastores", "mount.nfs": "NFS datastores",

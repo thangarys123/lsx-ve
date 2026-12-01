@@ -8,6 +8,8 @@ import struct
 import sys
 import time
 import unittest
+import unittest.mock
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1285,7 +1287,7 @@ class VersionAndUpdate(unittest.TestCase):
         from lsxve.common.validate import ValidationError
         from lsxve.host import rpms, update
         cfg = _json.loads((ROOT / "build/packages.json").read_text())
-        self.assertEqual(cfg["host_packages"], ["htop", "nload", "nano", "mc", "net-tools", "cifs-utils"])
+        self.assertEqual(cfg["host_packages"], ["htop", "nload", "nano", "mc", "net-tools", "cifs-utils", "rsyslog-gnutls"])
         self.assertIn("cifs-utils", cfg["packages"])                        # on the next ISO as well
         with self.assertRaises(ValidationError):
             rpms.parse_names(["htop", "--setopt=x"])                      # never an option for dnf
@@ -1307,11 +1309,11 @@ class VersionAndUpdate(unittest.TestCase):
             rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-1.el9.x86_64"})()
             want = cfg["host_packages"]
             st = rpms.status([], want)
-            self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils"])
+            self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
             r = rpms.upgrade([], want)
             dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
-            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils"]])
-            self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils"])
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"]])
+            self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
             self.assertEqual(rpms.status([], want)["missing"], [])
             self.assertEqual(rpms.upgrade([], want)["installed"], [])    # nothing left: dnf not run again
             self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)
@@ -1538,6 +1540,134 @@ class HostHygiene(unittest.TestCase):
         self.assertIn("ctx.hv.close()", app)
         drv = (ROOT / "src" / "lsxve" / "hv" / "driver.py").read_text(encoding="utf-8")
         self.assertIn("def close(self) -> None:", drv)
+
+
+class Limitations13(unittest.TestCase):
+    """1.3.0: alarm e-mail, syslog TLS / severity, SNMPv3 + traps, iSCSI CHAP, network serial ports, USB controller
+    choice, container disk grow and bind mounts."""
+
+    def test_syslog_rules(self):
+        from lsxve.host import hostcfg
+        txt = hostcfg.syslog_rules([{"host": "log.example.com", "port": 6514, "protocol": "tls", "verify": True},
+                                    {"host": "10.0.0.5", "port": 514, "protocol": "udp", "verify": True}],
+                                   "warning", "/etc/pki/tls/certs/ca-bundle.crt")
+        self.assertIn('*.warning action(type="omfwd" protocol="tcp" target="log.example.com" port="6514"', txt)
+        self.assertIn('StreamDriver="gtls" StreamDriverMode="1" StreamDriverAuthMode="x509/name" '
+                      'StreamDriverPermittedPeers="log.example.com"', txt)
+        self.assertIn('StreamDriver.CAFile="/etc/pki/tls/certs/ca-bundle.crt"', txt)
+        self.assertIn('*.warning action(type="omfwd" protocol="udp" target="10.0.0.5"', txt)
+        self.assertIn("*.* action", hostcfg.syslog_rules([{"host": "a", "port": 514, "protocol": "tcp"}], "debug", "x"))
+        anon = hostcfg.syslog_rules([{"host": "a", "port": 6514, "protocol": "tls", "verify": False}], "info", "x")
+        self.assertIn('StreamDriverAuthMode="anon"', anon)
+
+    def test_syslog_ca_validation(self):
+        from lsxve.host import hostcfg
+        with self.assertRaises(v.ValidationError):
+            hostcfg._pem_ca("not a certificate")
+
+    def test_snmp_v3_and_traps(self):
+        from lsxve.host import hostcfg
+        users = hostcfg._snmp_users([{"name": "nms", "auth": "SHA-256", "priv": "AES", "auth_password": "authpass1",
+                                      "priv_password": "privpass1"}], [])
+        traps = hostcfg._snmp_traps([{"host": "10.1.1.1", "port": 162, "community": "trapcom"}])
+        conf = hostcfg.snmpd_conf({"location": "", "contact": "", "community": "", "sources": [], "users": users,
+                                   "traps": traps, "internal_password": "0123456789abcdef"}, "esx1")
+        self.assertIn('createUser nms SHA-256 "authpass1" AES "privpass1"', conf)
+        self.assertIn("rouser nms authpriv", conf)
+        self.assertIn("trap2sink 10.1.1.1:162 trapcom", conf)
+        self.assertIn("linkUpDownNotifications yes", conf)
+        self.assertNotIn("rocommunity", conf)
+        # an empty password keeps the stored one; a new user needs both passwords
+        kept = hostcfg._snmp_users([{"name": "nms", "auth": "SHA", "priv": "AES"}], users)
+        self.assertEqual(kept[0]["auth_password"], "authpass1")
+        with self.assertRaises(v.ValidationError):
+            hostcfg._snmp_users([{"name": "new", "auth": "SHA", "priv": "AES", "auth_password": "x y z 12"}], [])
+        with self.assertRaises(v.ValidationError):
+            hostcfg._snmp_users([{"name": "new", "auth": "SHA", "priv": "AES"}], [])
+
+    def test_alarm_mail(self):
+        from lsxve.api import alarms
+        m = alarms.AlarmManager.__new__(alarms.AlarmManager)
+        cfg = {**alarms.EMAIL_DEFAULTS, "enabled": True, "recipients": ["a@example.com"], "min_severity": "critical"}
+        a = {"name": "Host CPU usage", "object": "host", "severity": "warning", "message": "CPU 85%"}
+        self.assertFalse(m.wants_mail(cfg, a, "triggered"))
+        self.assertTrue(m.wants_mail(cfg, {**a, "severity": "critical"}, "triggered"))
+        self.assertFalse(m.wants_mail({**cfg, "on_clear": False}, {**a, "severity": "critical"}, "cleared"))
+        subj, body = m.mail_text({**a, "severity": "critical"}, "triggered", "esx1")
+        self.assertEqual(subj, "[LSX-VE esx1] Critical: Host CPU usage")
+        self.assertIn("CPU 85%", body)
+
+    def test_iscsi_chap_pool(self):
+        from lsxve.api.routes_storage import _pool_spec
+        spec = _pool_spec({"type": "iscsi", "name": "san1", "host": "10.0.0.9", "iqn": "iqn.2003-01.org.example:t1",
+                           "initiator": "iqn.2025-01.local.lsxve:h1", "chap_user": "lsx", "chap_password": "0123456789ab"})
+        xml = domxml.build_pool(spec)
+        self.assertIn('<auth type="chap" username="lsx"><secret usage="lsxve-iscsi-san1" /></auth>', xml)
+        self.assertIn('<initiator><iqn name="iqn.2025-01.local.lsxve:h1" /></initiator>', xml)
+        self.assertNotIn("0123456789ab", xml)
+        sec = domxml.build_chap_secret("san1")
+        self.assertIn('private="yes"', sec)
+        self.assertIn("<target>lsxve-iscsi-san1</target>", sec)
+        with self.assertRaises(v.ValidationError):
+            _pool_spec({"type": "iscsi", "name": "s", "host": "h", "iqn": "iqn.2003-01.org.example:t1",
+                        "chap_user": "u", "chap_password": "short"})
+
+    def test_network_serial_port(self):
+        el = domxml.build_serial_tcp(1, "vspc.example.com", 7001, "telnet")
+        root = ET.fromstring("<domain><devices/></domain>")
+        root.find("devices").append(el)
+        sp = domxml.parse_serials(root)[0]
+        self.assertEqual((sp["type"], sp["host"], sp["service"], sp["mode"], sp["protocol"]),
+                         ("tcp", "vspc.example.com", 7001, "connect", "telnet"))
+        self.assertEqual(domxml.tostring(domxml.serial_element(sp)), domxml.tostring(el))
+
+    def test_usb_controller(self):
+        from lsxve.api.routes_vm import validate_spec
+        spec = {**validate_spec({"name": "u1", "vcpus": 1, "memory_mib": 1024}), "vcpus_max": 1, "mem_max_mib": 1024}
+        root = domxml.build_domain(spec, "kvm", [], None, False, "admin")
+        self.assertEqual(domxml.usb_controller_kind(domxml.parse_domain(domxml.tostring(root))["usb_controllers"]), "usb3")
+        domxml.set_usb_controller(root, "none")
+        info = domxml.parse_domain(domxml.tostring(root))
+        self.assertEqual(domxml.usb_controller_kind(info["usb_controllers"]), "none")
+        self.assertFalse([i for i in root.findall("devices/input") if i.get("bus") == "usb"])
+        domxml.set_usb_controller(root, "usb2")
+        self.assertEqual(domxml.usb_controller_kind(domxml.parse_domain(domxml.tostring(root))["usb_controllers"]), "usb2")
+        self.assertTrue([i for i in root.findall("devices/input") if i.get("bus") == "usb"])
+        live = domxml.parse_domain(domxml.tostring(root))
+        domxml.set_usb_controller(root, "usb3")
+        self.assertIn("USB controller", domxml.pending_changes(domxml.parse_domain(domxml.tostring(root)), live))
+
+    def test_container_mounts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            src = os.path.join(td, "share")
+            os.mkdir(src)
+            real = os.path.realpath(src)
+            with unittest.mock.patch.object(lxc, "MOUNT_SOURCE_PREFIXES", (os.path.realpath(td) + os.sep,)):
+                ms = lxc.validate_mounts([{"source": real.replace("\\", "/") if os.sep == "/" else real,
+                                           "target": "/mnt/share", "readonly": True}]) if os.sep == "/" else None
+            if ms:
+                self.assertEqual(lxc.mount_entry(ms[0]), f"{real} mnt/share none bind,create=dir,ro 0 0")
+        for bad in ("/", "/etc", "/proc/x", "/dev", "relative", "/mnt/../etc"):
+            with self.assertRaises(v.ValidationError, msg=bad):
+                lxc.validate_mounts([{"source": "/lsxve/datastores/datastore1/x", "target": bad}])
+        with self.assertRaises(v.ValidationError):
+            lxc.validate_mounts([{"source": "/etc", "target": "/mnt/x"}])
+        self.assertEqual(lxc.mount_entry({"source": "/lsxve/datastores/d1/s", "target": "/mnt/s", "readonly": False}),
+                         "/lsxve/datastores/d1/s mnt/s none bind,create=dir 0 0")
+
+    def test_packages_and_routes(self):
+        pk = json.loads((ROOT / "build" / "packages.json").read_text(encoding="utf-8"))
+        self.assertIn("rsyslog-gnutls", pk["packages"])
+        self.assertIn("rsyslog-gnutls", pk["host_packages"])
+        adm = (ROOT / "src" / "lsxve" / "api" / "routes_admin.py").read_text(encoding="utf-8")
+        for route in ('"/api/v1/alarms/email"', '"/api/v1/alarms/email/test"'):
+            self.assertIn(route, adm)
+        self.assertIn('"running_cts"', adm)
+        srv = (ROOT / "src" / "lsxve" / "agent" / "server.py").read_text(encoding="utf-8")
+        for k in ("auth_password", "priv_password", "chap_password"):
+            self.assertIn(f'"{k}"', srv)
+
 
 if __name__ == "__main__":
     unittest.main()

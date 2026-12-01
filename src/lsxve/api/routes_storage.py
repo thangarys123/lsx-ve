@@ -16,6 +16,8 @@ DATASTORE_UPLOAD_EXT = (".ova", ".ovf", ".vmdk", ".qcow2", ".img", ".raw", ".vhd
                         ".nvram")
 ALLOWED_DIR_PREFIXES = ("/lsxve/", "/var/lib/libvirt/images", "/srv/", "/mnt/", "/data/")
 RE_VG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,62}$")
+RE_CHAP_USER = re.compile(r"^[A-Za-z0-9._:@-]{1,128}$")
+RE_CHAP_SECRET = re.compile(r"^[!-~]{12,16}$")      # RFC 3720 / open-iscsi: 12-16 printable characters
 
 
 def _pool_spec(b: dict) -> dict:
@@ -35,6 +37,12 @@ def _pool_spec(b: dict) -> dict:
         spec["host"] = v.host_or_ip(v.require(b, "host"), "host")
         spec["port"] = v.integer(b.get("port", 3260), "port", 1, 65535)
         spec["iqn"] = v.string(v.require(b, "iqn"), "iqn", 4, 223, v.RE_IQN)
+        if b.get("initiator"):
+            spec["initiator"] = v.string(b["initiator"], "initiator", 4, 223, v.RE_IQN)
+        if b.get("chap_user"):
+            # CHAP: the secret is kept in libvirt's secret store (private: never read back through the API)
+            spec["chap_user"] = v.string(b["chap_user"], "chap_user", 1, 128, RE_CHAP_USER)
+            spec["chap_password"] = v.string(v.require(b, "chap_password"), "chap_password", 12, 16, RE_CHAP_SECRET)
     return spec
 
 
@@ -49,7 +57,8 @@ def register(ctx: Ctx) -> None:
     @handler
     async def pool_create(req: Request) -> Response:
         spec = _pool_spec(req.json())
-        ctx.audit(req, "storage.datastore.create", spec["name"], "submitted", type=spec["type"])
+        ctx.audit(req, "storage.datastore.create", spec["name"], "submitted", type=spec["type"],
+                  chap=bool(spec.get("chap_user")))
         t = ctx.tasks.submit("storage.datastore.create", f"Create datastore {spec['name']} ({spec['type']})",
                              lambda tc: hv.create_pool(spec), req.username, f"pool:{spec['name']}", spec["name"],
                              "storage")

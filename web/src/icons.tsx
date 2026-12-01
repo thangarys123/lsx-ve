@@ -56,6 +56,7 @@ const P: Record<string, string> = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   service: "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M11 16v4",
   log: "M6 3h9l5 5v13H6zM14 3v6h6M9 13h7M9 17h7",
+  mail: "M3 5h18v14H3zM3 6l9 7 9-7",
   bridge: "M3 17h18M6 17V9M18 17V9M3 9c3 0 6-3 9-3s6 3 9 3M10 17v-5M14 17v-5",
   vlan: "M4 4h6v6H4zM14 14h6v6h-6zM10 7h4v10",
   bond: "M7 7a4 4 0 0 0 0 10M17 7a4 4 0 0 1 0 10M8 12h8",

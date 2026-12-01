@@ -4,14 +4,23 @@
 An alarm is identified by ``definition:object``. When its state changes (triggered, severity changed,
 cleared) an event is written and every web client gets an ``alarm`` message. Thresholds are stored in the
 database (meta key ``alarm_settings``); alarm messages also go to the journal, so remote syslog carries them.
+An alarm can also send an e-mail (meta key ``alarm_email``: SMTP server, recipients, minimum severity), the
+ESXi "send a notification email" alarm action.
 """
 from __future__ import annotations
 
 import json
+import re
+import smtplib
+import ssl
+import threading
 import time
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from typing import Dict, List, Optional
 
-from ..common import log
+from ..common import log, validate as v
+from ..host import hardware
 from ..host import vswitch
 from . import tls
 
@@ -37,6 +46,38 @@ DEFAULT_SETTINGS = {
     "uplink": {"enabled": True},
     "certificate": {"enabled": True, "warning_days": 30},
 }
+
+
+RE_EMAIL = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
+EMAIL_DEFAULTS = {"enabled": False, "server": "", "port": 587, "security": "starttls", "username": "", "password": "",
+                  "sender": "", "recipients": [], "min_severity": "warning", "on_clear": True}
+SEV_RANK = {"info": 0, "warning": 1, "critical": 2}
+
+
+def send_mail(cfg: dict, subject: str, body: str, timeout: int = 20) -> None:
+    """One message over SMTP: plain / STARTTLS / implicit TLS, with the system CA store."""
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = cfg["sender"], ", ".join(cfg["recipients"]), subject
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain="lsxve.local")
+    msg.set_content(body)
+    tls = ssl.create_default_context()
+    if cfg["security"] == "tls":
+        smtp = smtplib.SMTP_SSL(cfg["server"], cfg["port"], timeout=timeout, context=tls)
+    else:
+        smtp = smtplib.SMTP(cfg["server"], cfg["port"], timeout=timeout)
+    try:
+        smtp.ehlo()
+        if cfg["security"] == "starttls":
+            smtp.starttls(context=tls)
+            smtp.ehlo()
+        if cfg["username"]:
+            smtp.login(cfg["username"], cfg["password"])
+        smtp.send_message(msg)
+    finally:
+        try:
+            smtp.quit()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 class AlarmManager:
@@ -75,6 +116,87 @@ class AlarmManager:
                 cur[k]["warning"] = cur[k]["critical"]
         self.ctx.db.set_meta("alarm_settings", json.dumps(cur))
         return cur
+
+    # ------------------------------------------------------------------ e-mail action
+    def email_config(self) -> dict:
+        cfg = dict(EMAIL_DEFAULTS)
+        try:
+            stored = json.loads(self.ctx.db.get_meta("alarm_email", "{}") or "{}")
+        except ValueError:
+            stored = {}
+        cfg.update({k: val for k, val in stored.items() if k in cfg})
+        return cfg
+
+    def email_settings(self) -> dict:
+        cfg = self.email_config()
+        pw = cfg.pop("password")
+        return {**cfg, "password_set": bool(pw)}
+
+    def save_email(self, b: dict) -> dict:
+        cur = self.email_config()
+        new = {"enabled": v.boolean(b.get("enabled", cur["enabled"]), "enabled"),
+               "server": v.host_or_ip(b["server"], "server") if b.get("server") else "",
+               "port": v.integer(b.get("port", cur["port"]), "port", 1, 65535),
+               "security": v.choice(b.get("security", cur["security"]), "security", ("none", "starttls", "tls")),
+               "username": v.string(b.get("username") or "", "username", 0, 254, re.compile(r"^[^\s\x00-\x1f]*$")),
+               "sender": v.string(b.get("sender") or "", "sender", 0, 254, RE_EMAIL) if b.get("sender") else "",
+               "recipients": v.list_of(b.get("recipients") or [], "recipients",
+                                       lambda x, f: v.string(x, f, 3, 254, RE_EMAIL), 10),
+               "min_severity": v.choice(b.get("min_severity", cur["min_severity"]), "min_severity", ("warning", "critical")),
+               "on_clear": v.boolean(b.get("on_clear", cur["on_clear"]), "on_clear")}
+        if b.get("password") == "" or not new["username"]:
+            new["password"] = ""
+        elif b.get("password"):
+            new["password"] = v.string(b["password"], "password", 1, 256)
+        else:
+            new["password"] = cur["password"]
+        if new["enabled"]:
+            for k in ("server", "sender"):
+                if not new[k]:
+                    raise v.ValidationError(k, "required for e-mail notifications")
+            if not new["recipients"]:
+                raise v.ValidationError("recipients", "add at least one recipient")
+        self.ctx.db.set_meta("alarm_email", json.dumps(new))
+        return self.email_settings()
+
+    def send_test(self) -> None:
+        cfg = self.email_config()
+        if not (cfg["server"] and cfg["sender"] and cfg["recipients"]):
+            raise v.ValidationError("server", "save the SMTP server, sender and recipients first")
+        send_mail(cfg, f"[LSX-VE {hardware.hostname()}] Test message",
+                  f"This is a test message from the LSX-VE host {hardware.hostname()}.\n"
+                  "Alarm notifications will be sent to this address.\n")
+
+    @staticmethod
+    def mail_text(alarm: dict, state: str, host: str) -> tuple:
+        what = "Cleared" if state == "cleared" else alarm["severity"].capitalize()
+        subject = f"[LSX-VE {host}] {what}: {alarm['name']}"
+        body = (f"Host: {host}\nAlarm: {alarm['name']}\nObject: {alarm['object']}\n"
+                f"State: {what}\nTime: {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n\n{alarm['message']}\n")
+        return subject, body
+
+    def wants_mail(self, cfg: dict, alarm: dict, state: str) -> bool:
+        if not cfg["enabled"] or not cfg["recipients"]:
+            return False
+        if state == "cleared" and not cfg["on_clear"]:
+            return False
+        return SEV_RANK.get(alarm["severity"], 0) >= SEV_RANK[cfg["min_severity"]]
+
+    def _notify(self, alarm: dict, state: str) -> None:
+        """Send the alarm e-mail in the background (never delays the evaluation)."""
+        cfg = self.email_config()
+        if not self.wants_mail(cfg, alarm, state):
+            return
+        host = hardware.hostname()
+        subject, body = self.mail_text(alarm, state, host)
+
+        def run():
+            try:
+                send_mail(cfg, subject, body)
+            except Exception as e:  # noqa: BLE001
+                LOG.warning("alarm e-mail to %s failed: %s", ", ".join(cfg["recipients"]), e)
+                self.ctx.bus.event("warning", "alarm", f"Alarm e-mail could not be sent: {e}", "host", host)
+        threading.Thread(target=run, name="alarm-mail", daemon=True).start()
 
     # ------------------------------------------------------------------ evaluation
     def list(self) -> List[dict]:
@@ -180,10 +302,12 @@ class AlarmManager:
             sev = "error" if a["severity"] == "critical" else ("warning" if a["severity"] == "warning" else "info")
             self.ctx.bus.event(sev, "alarm", f"Alarm '{a['name']}' {a['severity']}: {a['message']}", a["target"], a["object"])
             LOG.warning("alarm %s %s: %s", a["name"], a["severity"], a["message"])
+            self._notify(a, "triggered")
             changed = True
         for key in [k for k in self.active if k not in found]:
             a = self.active.pop(key)
             self.ctx.bus.event("info", "alarm", f"Alarm '{a['name']}' cleared: {a['message']}", a["target"], a["object"])
+            self._notify(a, "cleared")
             changed = True
         if changed:
             self.ctx.bus.broadcast("alarm", {"alarms": self.list()})

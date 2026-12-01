@@ -434,6 +434,7 @@ def _summary(name: str, with_info: bool = True) -> dict:
         "gateway": _net(name, items, meta)[1],
         "os": (os_release(rootfs) if _rootfs_spec(items)[0] == "dir" else meta.get("os", "")) or meta.get("source_label", ""),
         "disk_gib": disk_gib(items),
+        "mounts": meta.get("mounts", []),
         "description": meta.get("description", ""),
         "source": meta.get("source_label", ""),
         "created": meta.get("created"),
@@ -1054,6 +1055,88 @@ def action(name: str, action: str) -> dict:
     return {"state": st, "message": f"{name}: {action} done, now {st}"}
 
 
+# --------------------------------------------------------------------------- disk size, bind mounts
+MOUNT_SOURCE_PREFIXES = ("/lsxve/datastores/", "/lsxve/iso/", "/srv/", "/mnt/", "/data/")
+RE_MOUNT_PATH = re.compile(r"^/[A-Za-z0-9._@+-]+(/[A-Za-z0-9._@+-]+)*$")
+MOUNT_TARGET_DENY = ("/", "/bin", "/sbin", "/usr", "/lib", "/lib64", "/etc", "/boot", "/var", "/root", "/run", "/tmp")
+MOUNT_TARGET_DENY_TREES = ("/proc", "/sys", "/dev")
+MAX_MOUNTS = 8
+
+
+def grow_disk(name: str, new_gib: int) -> str:
+    """Grow the ext4 disk image of a stopped container (sparse: only the size changes; e2fsck + resize2fs).
+    Images cannot be shrunk."""
+    items = parse_config((_dir(name) / "config").read_text())
+    kind, path = _rootfs_spec(items)
+    if kind != "loop":
+        raise CtError("conflict", f"{name} has no disk size limit (directory root file system)")
+    _need_stopped(name, "change the disk size")
+    cur = os.stat(path).st_size
+    new = new_gib * 1024 ** 3
+    if new <= cur:
+        raise ValidationError("disk_gib", f"the disk can only be grown (now {cur / 1024 ** 3:.1f} GiB)")
+    st = os.statvfs(os.path.dirname(path))
+    if st.f_bavail * st.f_frsize < new - cur:
+        raise ValidationError("disk_gib", f"not enough free space on the datastore for {(new - cur) / 1024 ** 3:.1f} GiB more")
+    fsck = proc.run(["/usr/sbin/e2fsck", "-f", "-p", path], timeout=1800, check=False)
+    if fsck.returncode not in (0, 1):
+        raise CtError("conflict", f"the file system check of {name} failed (e2fsck exit {fsck.returncode}): "
+                                  f"{(fsck.stdout + fsck.stderr).strip()[-300:]}")
+    os.truncate(path, new)
+    proc.run(["/usr/sbin/resize2fs", path], timeout=1800)
+    LOG.info("container %s: disk image grown to %d GiB", name, new_gib)
+    return f"Disk of {name} grown to {new_gib} GiB"
+
+
+def mount_entry(m: dict) -> str:
+    return f"{m['source']} {m['target'].lstrip('/')} none bind,create=dir{',ro' if m['readonly'] else ''} 0 0"
+
+
+def validate_mounts(mounts) -> List[dict]:
+    """Bind mounts of host directories into a container (Proxmox VE "mount points" from a datastore). The source
+    must be an existing directory under a datastore path (symbolic links resolved)."""
+    out = []
+    for i, m in enumerate(v.list_of(mounts or [], "mounts", lambda x, f: x, MAX_MOUNTS)):
+        f = f"mounts[{i}]"
+        if not isinstance(m, dict):
+            raise ValidationError(f, "must be an object")
+        src = v.string(m.get("source"), f + ".source", 2, 200, RE_MOUNT_PATH)
+        real = os.path.realpath(src)
+        if not any(real.startswith(p) for p in MOUNT_SOURCE_PREFIXES) or real.rstrip("/") + "/" in MOUNT_SOURCE_PREFIXES:
+            raise ValidationError(f + ".source", "must be a directory inside a datastore (" + ", ".join(MOUNT_SOURCE_PREFIXES) + ")")
+        if not os.path.isdir(real):
+            raise ValidationError(f + ".source", f"{src} is not an existing directory")
+        tgt = v.string(m.get("target"), f + ".target", 2, 200, RE_MOUNT_PATH).rstrip("/")
+        if tgt in MOUNT_TARGET_DENY or any(tgt == t or tgt.startswith(t + "/") for t in MOUNT_TARGET_DENY_TREES):
+            raise ValidationError(f + ".target", "choose a directory such as /mnt/data or /srv/share")
+        if any(x["target"] == tgt for x in out):
+            raise ValidationError(f + ".target", "two mounts use the same path in the container")
+        out.append({"source": real, "target": tgt, "readonly": v.boolean(m.get("readonly", False), f + ".readonly")})
+    return out
+
+
+def set_mounts(name: str, mounts: List[dict]) -> None:
+    """Replace the container's LSX-VE bind mounts (only the lxc.mount.entry lines LSX-VE wrote are touched)."""
+    meta = _read_meta(name)
+    old = {mount_entry(m) for m in meta.get("mounts", [])}
+    p = _dir(name) / "config"
+    keep = []
+    for line in p.read_text().splitlines():
+        k, _, val = line.strip().partition("=")
+        if k.strip() == "lxc.mount.entry" and val.strip() in old:
+            continue
+        keep.append(line)
+    while keep and not keep[-1].strip():
+        keep.pop()
+    if mounts:
+        if "# managed by LSX-VE" not in keep:
+            keep += ["", "# managed by LSX-VE"]
+        keep += [f"lxc.mount.entry = {mount_entry(m)}" for m in mounts]
+    _write_atomic(p, "\n".join(keep) + "\n")
+    meta["mounts"] = mounts
+    _write_meta(name, meta)
+
+
 def _need_stopped(name: str, what: str) -> None:
     st = _state(name)
     if st != "stopped":
@@ -1096,6 +1179,13 @@ def update(name: str, changes: dict) -> dict:
         meta = _read_meta(name)
         meta["description"] = v.text(changes["description"], "description", 1000)
         _write_meta(name, meta)
+    notes = []
+    if "disk_gib" in changes:
+        notes.append(grow_disk(name, v.integer(changes["disk_gib"], "disk_gib", 1, 64 * 1024)))
+    mounts_changed = False
+    if "mounts" in changes:
+        set_mounts(name, validate_mounts(changes["mounts"]))
+        mounts_changed = True
     if "root_password" in changes:
         _need_stopped(name, "change the root password")
         pw = ct_password(changes["root_password"])
@@ -1103,8 +1193,10 @@ def update(name: str, changes: dict) -> dict:
             set_root_password(rootfs, pw)
     running = _state(name) in ("running", "frozen")
     msg = f"Container {name} updated"
-    if running and ((set(keys) - {K_AUTO}) or net is not None):
-        msg += " - restart it to apply resource and network changes"
+    if notes:
+        msg = "; ".join(notes)
+    if running and ((set(keys) - {K_AUTO}) or net is not None or mounts_changed):
+        msg += " - restart it to apply resource, network and mount changes"
     return {"message": msg, **_summary(name)}
 
 

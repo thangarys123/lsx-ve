@@ -30,6 +30,11 @@ SNMP_JSON = config.ETC_DIR / "snmp.json"
 LOGIND_DROPIN = Path("/etc/systemd/logind.conf.d/90-lsxve-lockdown.conf")
 RE_COMMUNITY = re.compile(r"^[A-Za-z0-9._~-]{6,32}$")
 RE_TEXT = re.compile(r"^[^\x00-\x1f\"\\]{0,128}$")
+RE_SNMP_USER = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{0,31}$")
+RE_SNMP_PASS = re.compile(r"^[!#-~]{8,64}$")          # printable ASCII, no space or double quote
+SYSLOG_CA = config.ETC_DIR / "syslog-ca.pem"
+SYSTEM_CA = "/etc/pki/tls/certs/ca-bundle.crt"
+SYSLOG_SEVERITIES = ("debug", "info", "notice", "warning", "err", "crit")
 
 # ESXi power policies -> tuned profiles
 POWER_POLICIES = {
@@ -60,29 +65,71 @@ def _load(path: Path, default):
 
 # --------------------------------------------------------------------------- remote syslog
 def get_syslog() -> dict:
-    return {"targets": _load(SYSLOG_JSON, []), "available": proc.which("/usr/sbin/rsyslogd")}
+    data = _load(SYSLOG_JSON, [])
+    if isinstance(data, list):           # before 1.3.0: a plain target list
+        data = {"targets": data}
+    return {"targets": data.get("targets", []), "severity": data.get("severity", "debug"),
+            "ca_set": SYSLOG_CA.exists(), "available": proc.which("/usr/sbin/rsyslogd"),
+            "tls_available": os.path.exists("/usr/lib64/rsyslog/lmnsd_gtls.so")}
 
 
-def set_syslog(targets: List[dict]) -> dict:
-    """Forward all log messages to remote syslog servers (ESXi Syslog.global.logHost)."""
+def _pem_ca(pem: str) -> str:
+    pem = v.text(pem, "ca_pem", 64 * 1024).strip()
+    blocks = re.findall(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----", pem)
+    if not blocks:
+        raise v.ValidationError("ca_pem", "paste one or more PEM certificates (-----BEGIN CERTIFICATE-----)")
+    for blk in blocks:
+        try:
+            ssl.PEM_cert_to_DER_cert(blk)
+        except ValueError:
+            raise v.ValidationError("ca_pem", "a certificate in the PEM text is not valid")
+    return "\n".join(blocks) + "\n"
+
+
+def syslog_rules(targets: List[dict], severity: str, ca_file: str) -> str:
+    """rsyslog forwarding rules: UDP / TCP / TLS (RFC 5425, server certificate checked against the CA file and the
+    server name) for messages at or above the chosen severity."""
+    lines = ["# Managed by LSX-VE (Host > Manage > System > Syslog). Do not edit."]
+    sel = "*.*" if severity == "debug" else f"*.{severity}"
+    for t in targets:
+        common = (f'target="{t["host"]}" port="{t["port"]}" queue.type="LinkedList" queue.size="10000" '
+                  f'action.resumeRetryCount="-1"')
+        if t["protocol"] == "tls":
+            auth = (f'StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="{t["host"]}"' if t.get("verify", True)
+                    else 'StreamDriverAuthMode="anon"')
+            lines.append(f'{sel} action(type="omfwd" protocol="tcp" {common} StreamDriver="gtls" StreamDriverMode="1" '
+                         f'{auth} StreamDriver.CAFile="{ca_file}")')
+        else:
+            lines.append(f'{sel} action(type="omfwd" protocol="{t["protocol"]}" {common})')
+    return "\n".join(lines) + "\n"
+
+
+def set_syslog(targets: List[dict], severity: str = "debug", ca_pem: Optional[str] = None) -> dict:
+    """Forward log messages to remote syslog servers (ESXi Syslog.global.logHost: udp://, tcp://, ssl://)."""
     clean = []
     for i, t in enumerate(v.list_of(targets, "targets", lambda x, f: x, 4)):
         if not isinstance(t, dict):
             raise v.ValidationError(f"targets[{i}]", "must be an object")
+        proto = v.choice(t.get("protocol", "udp"), f"targets[{i}].protocol", ("udp", "tcp", "tls"))
         clean.append({"host": v.host_or_ip(t.get("host"), f"targets[{i}].host"),
-                      "port": v.integer(t.get("port", 514), f"targets[{i}].port", 1, 65535),
-                      "protocol": v.choice(t.get("protocol", "udp"), f"targets[{i}].protocol", ("udp", "tcp"))})
+                      "port": v.integer(t.get("port", 6514 if proto == "tls" else 514), f"targets[{i}].port", 1, 65535),
+                      "protocol": proto, "verify": v.boolean(t.get("verify", True), f"targets[{i}].verify")})
+    severity = v.choice(severity or "debug", "severity", SYSLOG_SEVERITIES)
     if not proc.which("/usr/sbin/rsyslogd"):
         raise v.ValidationError("targets", "rsyslog is not installed")
-    lines = ["# Managed by LSX-VE (Host > Manage > System > Syslog). Do not edit."]
-    for t in clean:
-        lines.append(f'*.* action(type="omfwd" target="{t["host"]}" port="{t["port"]}" protocol="{t["protocol"]}" '
-                     f'queue.type="LinkedList" queue.size="10000" action.resumeRetryCount="-1")')
+    if any(t["protocol"] == "tls" for t in clean) and not os.path.exists("/usr/lib64/rsyslog/lmnsd_gtls.so"):
+        raise v.ValidationError("targets", "TLS needs the rsyslog-gnutls package (installed by the LSX-VE update)")
+    if ca_pem == "":
+        if SYSLOG_CA.exists():
+            SYSLOG_CA.unlink()
+    elif ca_pem:
+        _write(SYSLOG_CA, _pem_ca(ca_pem), 0o644)
+    ca = str(SYSLOG_CA) if SYSLOG_CA.exists() else SYSTEM_CA
     if clean:
-        _write(RSYSLOG_CONF, "\n".join(lines) + "\n")
+        _write(RSYSLOG_CONF, syslog_rules(clean, severity, ca))
     elif RSYSLOG_CONF.exists():
         RSYSLOG_CONF.unlink()
-    _write(SYSLOG_JSON, json.dumps(clean), 0o640)
+    _write(SYSLOG_JSON, json.dumps({"targets": clean, "severity": severity}), 0o640)
     proc.run([SYSTEMCTL, "enable", "rsyslog.service"], check=False)
     proc.run([SYSTEMCTL, "restart", "rsyslog.service"], timeout=60)
     return get_syslog()
@@ -94,35 +141,95 @@ def get_snmp() -> dict:
     active = proc.run([SYSTEMCTL, "is-active", "snmpd.service"], check=False).stdout.strip() == "active"
     return {**{k: cfg.get(k) for k in ("enabled", "sources", "location", "contact")},
             "community_set": bool(cfg.get("community")), "running": active,
-            "available": proc.which("/usr/sbin/snmpd")}
+            "users": [{"name": u["name"], "auth": u["auth"], "priv": u["priv"]} for u in cfg.get("users", [])],
+            "traps": cfg.get("traps", []), "available": proc.which("/usr/sbin/snmpd")}
 
 
-def set_snmp(enabled: bool, community: Optional[str], sources: List[str], location: str, contact: str) -> dict:
-    """SNMP v2c read-only agent (ESXi "esxcli system snmp"): community restricted to source networks."""
+def _snmp_users(users, old: List[dict]) -> List[dict]:
+    """SNMPv3 users (USM), read-only with authentication and encryption (authPriv). An empty password keeps the
+    stored one of that user."""
+    prev = {u["name"]: u for u in old}
+    out = []
+    for i, u in enumerate(v.list_of(users or [], "users", lambda x, f: x, 8)):
+        if not isinstance(u, dict):
+            raise v.ValidationError(f"users[{i}]", "must be an object")
+        name = v.string(u.get("name"), f"users[{i}].name", 1, 32, RE_SNMP_USER)
+        if any(x["name"] == name for x in out):
+            raise v.ValidationError(f"users[{i}].name", "duplicate user")
+        item = {"name": name, "auth": v.choice(u.get("auth", "SHA-256"), f"users[{i}].auth", ("SHA", "SHA-256", "SHA-512")),
+                "priv": v.choice(u.get("priv", "AES"), f"users[{i}].priv", ("AES",))}
+        for k in ("auth_password", "priv_password"):
+            if u.get(k):
+                item[k] = v.string(u[k], f"users[{i}].{k}", 8, 64, RE_SNMP_PASS)
+            elif name in prev and prev[name].get(k):
+                item[k] = prev[name][k]
+            else:
+                raise v.ValidationError(f"users[{i}].{k}", "8-64 printable characters without spaces or quotes")
+        out.append(item)
+    return out
+
+
+def _snmp_traps(traps) -> List[dict]:
+    out = []
+    for i, t in enumerate(v.list_of(traps or [], "traps", lambda x, f: x, 4)):
+        if not isinstance(t, dict):
+            raise v.ValidationError(f"traps[{i}]", "must be an object")
+        out.append({"host": v.host_or_ip(t.get("host"), f"traps[{i}].host"),
+                    "port": v.integer(t.get("port", 162), f"traps[{i}].port", 1, 65535),
+                    "community": v.string(t.get("community"), f"traps[{i}].community", 6, 32, RE_COMMUNITY)})
+    return out
+
+
+def snmpd_conf(cfg: dict, hostname: str) -> str:
+    lines = ["# Managed by LSX-VE (Host > Manage > System > SNMP). Do not edit.", "agentAddress udp:161",
+             f'sysLocation "{cfg["location"]}"' if cfg["location"] else "",
+             f'sysContact "{cfg["contact"]}"' if cfg["contact"] else "",
+             f"sysName {hostname}", "dontLogTCPWrappersConnects yes"]
+    if cfg["community"]:
+        lines += [f"rocommunity {cfg['community']} {s}" for s in cfg["sources"]]
+    for u in cfg["users"]:
+        lines += [f'createUser {u["name"]} {u["auth"]} "{u["auth_password"]}" {u["priv"]} "{u["priv_password"]}"',
+                  f"rouser {u['name']} authpriv"]
+    if cfg["traps"]:
+        # coldStart at start, authenticationFailure, linkUp / linkDown of the host's interfaces (DISMAN-EVENT-MIB
+        # queries the agent itself as an internal read-only user)
+        lines += ["authtrapenable 1", f'createUser lsxveInternal SHA-256 "{cfg["internal_password"]}"',
+                  "iquerySecName lsxveInternal", "rouser lsxveInternal auth", "linkUpDownNotifications yes"]
+        lines += [f"trap2sink {t['host']}:{t['port']} {t['community']}" for t in cfg["traps"]]
+    return "\n".join(x for x in lines if x) + "\n"
+
+
+def set_snmp(enabled: bool, community: Optional[str], sources: List[str], location: str, contact: str,
+             users: Optional[list] = None, traps: Optional[list] = None) -> dict:
+    """SNMP agent (ESXi "esxcli system snmp"): v2c read-only community restricted to source networks and/or SNMPv3
+    users (authPriv), plus v2c trap targets."""
+    import secrets
     enabled = v.boolean(enabled, "enabled")
     old = _load(SNMP_JSON, {})
-    if community:
+    if community == "":
+        community = ""
+    elif community:
         community = v.string(community, "community", 6, 32, RE_COMMUNITY)
     else:
         community = old.get("community", "")
-    if enabled and not community:
-        raise v.ValidationError("community", "a community string is required")
     srcs = v.list_of(sources or [], "sources", lambda x, f: v.ipv4_network(x, f) if x != "default" else x, 16)
-    if enabled and not srcs:
+    usrs = _snmp_users(users, old.get("users", [])) if users is not None else old.get("users", [])
+    trps = _snmp_traps(traps) if traps is not None else old.get("traps", [])
+    if enabled and not community and not usrs:
+        raise v.ValidationError("community", "set a read-only community or add an SNMPv3 user")
+    if enabled and community and not srcs:
         raise v.ValidationError("sources", "list the networks allowed to query the agent (for example 10.0.0.0/8)")
     location = v.string(location or "", "location", 0, 128, RE_TEXT)
     contact = v.string(contact or "", "contact", 0, 128, RE_TEXT)
     if enabled and not proc.which("/usr/sbin/snmpd"):
         raise v.ValidationError("enabled", "net-snmp is not installed")
+    cfg = {"enabled": enabled, "community": community, "sources": srcs, "location": location, "contact": contact,
+           "users": usrs, "traps": trps, "internal_password": old.get("internal_password") or secrets.token_hex(16)}
     if enabled:
         orig = SNMPD_CONF.with_suffix(".conf.lsxve-orig")
         if SNMPD_CONF.exists() and not orig.exists():
             os.replace(SNMPD_CONF, orig)
-        lines = ["# Managed by LSX-VE (Host > Manage > System > SNMP). Do not edit.", "agentAddress udp:161",
-                 f'sysLocation "{location}"' if location else "", f'sysContact "{contact}"' if contact else "",
-                 f"sysName {hardware.hostname()}", "dontLogTCPWrappersConnects yes"]
-        lines += [f"rocommunity {community} {s}" for s in srcs]
-        _write(SNMPD_CONF, "\n".join(l for l in lines if l) + "\n", 0o600)
+        _write(SNMPD_CONF, snmpd_conf(cfg, hardware.hostname()), 0o600)
         proc.run([SYSTEMCTL, "enable", "snmpd.service"], check=False)
         proc.run([SYSTEMCTL, "restart", "snmpd.service"], timeout=60)
         for args in (["--add-service=snmp"], ["--permanent", "--add-service=snmp"]):
@@ -131,8 +238,7 @@ def set_snmp(enabled: bool, community: Optional[str], sources: List[str], locati
         proc.run([SYSTEMCTL, "disable", "--now", "snmpd.service"], check=False)
         for args in (["--remove-service=snmp"], ["--permanent", "--remove-service=snmp"]):
             proc.run([FWCMD, *args], check=False)
-    _write(SNMP_JSON, json.dumps({"enabled": enabled, "community": community, "sources": srcs,
-                                  "location": location, "contact": contact}), 0o600)
+    _write(SNMP_JSON, json.dumps(cfg), 0o600)
     return get_snmp()
 
 

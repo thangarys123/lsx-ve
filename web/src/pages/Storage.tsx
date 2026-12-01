@@ -86,13 +86,18 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
   const [vg, setVg] = useState("");
   const [iqn, setIqn] = useState("");
   const [port, setPort] = useState(3260);
+  const [initiator, setInitiator] = useState("");
+  const [chap, setChap] = useState(false);
+  const [chapUser, setChapUser] = useState("");
+  const [chapPass, setChapPass] = useState("");
   const { run, busy } = useAction();
   const submit = () => {
     const body: any = { type, name };
     if (type === "dir" || type === "netfs") body.path = path || `/lsxve/datastores/${name}`;
     if (type === "netfs") Object.assign(body, { host, export: exp });
     if (type === "logical") body.vg = vg;
-    if (type === "iscsi") Object.assign(body, { host, iqn, port });
+    if (type === "iscsi") Object.assign(body, { host, iqn, port, initiator: initiator || undefined },
+      chap ? { chap_user: chapUser, chap_password: chapPass } : {});
     run(() => api.post("/api/v1/storage/datastores", body), "Create datastore task submitted").then((r) => r && onClose());
   };
   return (
@@ -120,6 +125,18 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
           <Field label="Target IQN"><input type="text" value={iqn} placeholder="iqn.2003-01.org.example:target1" onChange={(e) => setIqn(e.target.value)} /></Field>
           <Field label="Port"><input type="number" value={port} onChange={(e) => setPort(Number(e.target.value))} style={{ width: 100 }} /></Field>
         </div>}
+        {type === "iscsi" && <>
+          <Field label="Initiator IQN (optional)" help="Leave empty to use the host's initiator name (/etc/iscsi/initiatorname.iscsi).">
+            <input type="text" value={initiator} placeholder="iqn.2025-01.local.lsxve:host1" onChange={(e) => setInitiator(e.target.value)} />
+          </Field>
+          <label className="check"><input type="checkbox" checked={chap} onChange={(e) => setChap(e.target.checked)} /> Use CHAP authentication</label>
+          {chap && <div className="row">
+            <Field label="CHAP name"><input type="text" value={chapUser} autoComplete="off" onChange={(e) => setChapUser(e.target.value)} /></Field>
+            <Field label="CHAP secret" help="12-16 characters. Stored in the libvirt secret store; it cannot be read back.">
+              <input type="password" value={chapPass} autoComplete="new-password" onChange={(e) => setChapPass(e.target.value)} />
+            </Field>
+          </div>}
+        </>}
         {type === "logical" && <Field label="Volume group name" help="See File systems & LVM for existing groups."><input type="text" value={vg} onChange={(e) => setVg(e.target.value)} /></Field>}
       </div>
     </Modal>

@@ -383,6 +383,7 @@ export function ContainerDetail() {
               <div>Source</div><div>{ct.source || "—"}</div>
               <div>Created</div><div>{ct.created ? `${ts(ct.created)}${ct.created_by ? ` by ${ct.created_by}` : ""}` : "—"}</div>
               <div>Disk</div><div>{ct.disk_gib != null ? `${ct.disk_gib} GiB (ext4 disk image)` : "no limit (directory on the datastore)"}</div>
+              {(ct.mounts ?? []).length > 0 && <><div>Mount points</div><div className="mono small">{ct.mounts.map((m: any) => <div key={m.target}>{m.source} → {m.target}{m.readonly ? " (ro)" : ""}</div>)}</div></>}
               <div>Root filesystem</div><div className="mono small">{ct.rootfs}</div>
               <div>systemd unit</div><div className="mono small">{ct.unit}</div>
               <div>Notes</div><div style={{ whiteSpace: "pre-wrap" }}>{ct.description || <span className="muted">—</span>}</div>
@@ -475,10 +476,16 @@ function CtConfig({ ct, onSaved }: { ct: any; onSaved: () => void }) {
   const [desc, setDesc] = useState<string>(ct.description);
   const [pw1, setPw1] = useState("");
   const [pw2, setPw2] = useState("");
+  const disk0 = ct.disk_gib != null ? Math.ceil(ct.disk_gib) : null;
+  const [disk, setDisk] = useState<number | null>(disk0);
+  const mounts0 = JSON.stringify(ct.mounts ?? []);
+  const [mounts, setMounts] = useState<{ source: string; target: string; readonly: boolean }[]>(ct.mounts ?? []);
   const save = async () => {
     const body: any = { cpus, memory_mib: memMiB, bridge, autostart, description: desc,
       ipv4: ipMode === "dhcp" ? "dhcp" : ipv4, gateway: ipMode === "static" ? gw : "" };
     if (pw1) body.root_password = pw1;
+    if (disk != null && disk0 != null && disk > disk0) body.disk_gib = disk;
+    if (JSON.stringify(mounts) !== mounts0) body.mounts = mounts;
     const r: any = await run(() => api.patch(`/api/v1/containers/${enc(ct.name)}`, body), "Container settings saved");
     if (r) { setPw1(""); setPw2(""); onSaved(); }
     return r;
@@ -508,6 +515,22 @@ function CtConfig({ ct, onSaved }: { ct: any; onSaved: () => void }) {
             <input type="password" autoComplete="new-password" disabled={running} value={pw1} onChange={(e) => setPw1(e.target.value)} />
           </Field>
           {pw1 && <Field label="Confirm root password" error={pw2 && pw1 !== pw2 ? "Passwords do not match" : null}><input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></Field>}
+          {disk != null && <Field label="Disk size" help={running ? "Stop the container to grow its disk. Disks can be grown, not shrunk." : `Now ${ct.disk_gib} GiB. Disks can be grown, not shrunk; the file system is grown with it.`}>
+            <div className="unit-input"><input type="number" min={disk0 ?? 1} value={disk} disabled={running} onChange={(e) => setDisk(Math.max(disk0 ?? 1, Number(e.target.value) | 0))} /><span>GiB</span></div>
+          </Field>}
+          <Field label="Mount points" help="Directories of a datastore mounted into the container (bind mounts), e.g. /lsxve/datastores/datastore1/share at /mnt/share. In an unprivileged container the files are owned by nobody unless their owner is in the mapped range (100000+).">
+            <div className="form" style={{ gap: 6 }}>
+              {mounts.map((m, i) => (
+                <div key={i} className="row" style={{ gap: 6 }}>
+                  <input type="text" className="mono" placeholder="/lsxve/datastores/datastore1/share" value={m.source} style={{ flex: 2 }} onChange={(e) => setMounts(mounts.map((x, j) => j === i ? { ...x, source: e.target.value } : x))} />
+                  <input type="text" className="mono" placeholder="/mnt/share" value={m.target} style={{ flex: 1 }} onChange={(e) => setMounts(mounts.map((x, j) => j === i ? { ...x, target: e.target.value } : x))} />
+                  <label className="check nowrap"><input type="checkbox" checked={m.readonly} onChange={(e) => setMounts(mounts.map((x, j) => j === i ? { ...x, readonly: e.target.checked } : x))} /> Read-only</label>
+                  <Btn icon="trash" title="Remove" onClick={() => setMounts(mounts.filter((_, j) => j !== i))} />
+                </div>
+              ))}
+              <div><Btn icon="plus" size="sm" kind="outline" disabled={mounts.length >= 8} onClick={() => setMounts([...mounts, { source: "", target: "", readonly: false }])}>Add mount point</Btn></div>
+            </div>
+          </Field>
           <div><Btn kind="primary" disabled={busy || badIp || (!!pw1 && pw1 !== pw2)} onClick={save}>Save</Btn></div>
         </div>
       </Panel>

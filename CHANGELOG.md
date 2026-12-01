@@ -10,6 +10,30 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+### Added
+- Alarm e-mail notifications (ESXi alarm action "send a notification e-mail"): SMTP server with STARTTLS /
+  TLS / none, optional login, sender, up to 10 recipients, warning+critical or critical only, optionally
+  when an alarm clears; **Send test message**. Failed sends go to the event log.
+- Remote syslog over TLS (RFC 5425, rsyslog-gnutls, now in the ISO and installed on existing hosts by the
+  update) with server certificate check against the system CAs or a pasted CA, and a minimum severity filter.
+- SNMPv3 users (authPriv: SHA-256 / SHA-512 / SHA + AES) next to or instead of the v2c community; v2c trap
+  targets (coldStart, authentication failure, link up / down). The community can now be removed.
+- iSCSI datastores: one-way CHAP (secret kept in libvirt's private secret store) and a custom initiator IQN.
+- VM network serial ports ("Use network"): the COM port connects to a serial concentrator / vSPC / terminal
+  server over telnet or raw TCP and reconnects by itself.
+- VM USB controller choice: USB 3.1 (xHCI), USB 2.0 (EHCI) or none.
+- Containers: grow the disk image of a stopped container (e2fsck + resize2fs) and mount points (bind mounts
+  of datastore directories, optionally read-only).
+
+### Changed
+- Maintenance mode also shuts down running containers (the dialog lists them) instead of leaving them
+  running.
+
+Verified: unit tests (new: syslog rules, SNMPv3/trap config, alarm mail selection and text, CHAP pool and
+secret XML, network serial ports, USB controller, container mount validation), Python 3.9 check, API smoke
+test and the new endpoints against the dev API, web build; **not** on a real host yet (rsyslog TLS, snmpd v3,
+iSCSI CHAP, serial concentrator, container disk grow).
+
 ## [1.2.1] - 2026-12-01
 
 Release **1.2.1** (build 20261201-0713): installation ISO `LSX-VE-1.2.1-x86_64.iso` and update for

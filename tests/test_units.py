@@ -1214,6 +1214,15 @@ class VersionAndUpdate(unittest.TestCase):
             self.assertEqual(r["kernel_state"]["newest"], "5.14.0-741.28.1.el9_9.x86_64")
             self.assertEqual(rpms.upgrade(good)["upgraded"], 0)                 # nothing left: dnf is not run again
             self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)
+            # mirror lag (sqlite-libs -12.el9_9 on dl.rockylinux.org, not yet on the host's mirror): dnf finds
+            # nothing for it; the package waits instead of failing the whole update
+            lag = good + [{"name": "sqlite-libs", "arch": "x86_64", "evr": "3.34.1-12.el9_9"}]
+            installed["sqlite-libs"] = "0:3.34.1-11.el9_8"
+            r = rpms.upgrade(lag)
+            self.assertEqual(r["upgraded"], 0)
+            self.assertEqual(r["waiting"], [{"name": "sqlite-libs", "arch": "x86_64", "evr": "3.34.1-12.el9_9",
+                                             "installed": "0:3.34.1-11.el9_8"}])
+            self.assertEqual(rpms.status(lag)["count"], 1)                       # still listed as an available update
         finally:
             rpms.proc.run = saved[0]
             if saved[1] is None:

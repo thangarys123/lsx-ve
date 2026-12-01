@@ -10,6 +10,19 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-01
+
+Update for installed hosts (the installation ISO stays 1.2.1).
+
+### Fixed
+- Manage > Update failed with "the Rocky Linux repositories did not provide: sqlite-libs 0:3.34.1-11.el9_8 <
+  3.34.1-12.el9_9" and kept the running release: the release names package versions from dl.rockylinux.org
+  at build time, and the host's mirror had not synced that package yet. Packages the mirror does not offer
+  yet now wait: the rest of the update (LSX-VE and the other packages) is installed, the waiting packages are
+  named in the update history and the event log and stay listed as available updates.
+
+Verified: unit tests (new: mirror lag case), Python 3.9 check; the fix itself has not run on a host yet.
+
 ## [1.2.2] - 2026-12-01
 
 Release **1.2.2** (build 20261201-0739), published as an update for installed hosts (the installation ISO

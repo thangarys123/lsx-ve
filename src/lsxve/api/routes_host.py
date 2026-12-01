@@ -131,11 +131,21 @@ def register(ctx: Ctx) -> None:
                 ks = r.get("kernel_state") or {}
                 if ks.get("restart_needed") and ks.get("newest"):
                     reasons.append(f"Linux kernel {ks['newest']}")
-                names = [f"{x['name']} {x['evr']}" for x in (st.get("rpm_updates") or {}).get("pending") or []] + \
-                    [f"{n} (new)" for n in r.get("installed") or []]
+                waiting = r.get("waiting") or []
+                wait_ids = {(x["name"], x["arch"]) for x in waiting}
+                names = [f"{x['name']} {x['evr']}" for x in (st.get("rpm_updates") or {}).get("pending") or []
+                         if (x["name"], x.get("arch")) not in wait_ids] + [f"{n} (new)" for n in r.get("installed") or []]
+                detail = ", ".join(names[:40]) + (f", +{len(names) - 40} more" if len(names) > 40 else "")
+                if waiting:
+                    res["rpms_waiting"] = waiting
+                    later = ", ".join(f"{x['name']} {x['evr']}" for x in waiting[:10])
+                    detail += (" · " if detail else "") + (f"not on this host's mirror yet (installed with a later update): "
+                                                           f"{later}")
+                    ctx.bus.event("warning", "host", f"{len(waiting)} Rocky Linux update(s) are not on this host's "
+                                                     f"package mirror yet and stay pending: {later}", "host", target, user)
                 done.append({"kind": "rpm", "title": f"Rocky Linux updates: {res['rpms_upgraded']} package"
                              f"{'s' if res['rpms_upgraded'] != 1 else ''}", "kernel": ks.get("newest") if reasons else None,
-                             "detail": ", ".join(names[:40]) + (f", +{len(names) - 40} more" if len(names) > 40 else "")})
+                             "detail": detail})
                 ctx.bus.event("info", "host", f"Rocky Linux updates installed: {res['rpms_upgraded']} package(s)"
                               + (f", new kernel {ks['newest']}" if reasons else ""), "host", target, user)
             if lsx:

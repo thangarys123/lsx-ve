@@ -165,8 +165,10 @@ def status(rpms: object = None, install: object = None) -> dict:
 
 
 def upgrade(rpms: object = None, install: object = None) -> dict:
-    """dnf install of the missing packages, then dnf upgrade of the outdated ones; afterwards every
-    package must be installed and at least at the manifest version."""
+    """dnf install of the missing packages, then dnf upgrade of the outdated ones. Every missing package must
+    then be installed. A package still older than the manifest after dnf is one the host's mirror has not
+    synced yet (the manifest is made from dl.rockylinux.org at build time; mirrors follow within hours): it is
+    reported as "waiting" and stays listed as an available update, instead of failing the whole update."""
     before = status(rpms, install)
     names = sorted({f"{p['name']}.{p['arch']}" for p in before["pending"]})
     if before["missing"]:
@@ -180,9 +182,9 @@ def upgrade(rpms: object = None, install: object = None) -> dict:
     after = status(rpms, install)
     if after["missing"]:
         raise ValidationError("install", "the Rocky Linux / EPEL repositories did not provide: " + ", ".join(after["missing"]))
-    if after["pending"]:
-        left = ", ".join(f"{p['name']} {p['installed']} < {p['evr']}" for p in after["pending"][:5])
-        raise ValidationError("rpms", f"the Rocky Linux repositories did not provide: {left}")
+    waiting = [{"name": p["name"], "arch": p["arch"], "evr": p["evr"], "installed": p["installed"]}
+               for p in after["pending"]]
     ks = after["kernel_state"]
-    return {"upgraded": len(names), "installed": before["missing"], "kernel": before["kernel"],
+    return {"upgraded": len(names) - len(waiting), "installed": before["missing"],
+            "kernel": before["kernel"] if not after["kernel"] else None, "waiting": waiting,
             "reboot_required": ks["restart_needed"], "kernel_state": ks}

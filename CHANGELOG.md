@@ -12,7 +12,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [1.2.4] - 2026-12-01
 
-Update for installed hosts (the installation ISO stays 1.2.1).
+Update for installed hosts (the installation ISO stays 1.2.1). Published without package updates, like 1.2.3:
+a 1.2.2 host installs with its own code, which still fails on a package its mirror does not have yet.
 
 ### Changed
 - Manage > Update: when the last install failed, the sync arrows carry a red badge with an exclamation mark

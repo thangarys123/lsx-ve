@@ -10,6 +10,17 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-01
+
+Update **1.2.6** for installed hosts (the installation ISO stays 1.2.4).
+
+### Fixed
+- LXC containers did not start: "newuidmap: uid range [0-65536) -> [100000-165536) not allowed". root had no
+  subordinate uid/gid range. The install and update script now adds `root:100000:65536` to /etc/subuid and
+  /etc/subgid.
+
+Verified: shell syntax check, unit tests; not on a real host yet.
+
 ## [1.2.5] - 2026-12-01
 
 Update for installed hosts (the installation ISO stays 1.2.4).

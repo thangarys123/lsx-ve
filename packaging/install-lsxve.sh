@@ -63,6 +63,11 @@ getent group libvirt >/dev/null || groupadd -r libvirt
 systemd-sysusers /usr/lib/sysusers.d/lsxve.conf
 usermod -a -G libvirt,systemd-journal lsxve
 systemd-tmpfiles --create /usr/lib/tmpfiles.d/lsxve.conf
+# unprivileged LXC containers: root maps uid/gid 0-65535 in the container to 100000-165535 (newuidmap
+# refuses the mapping when root has no subordinate range)
+for f in /etc/subuid /etc/subgid; do
+    grep -qxF 'root:100000:65536' "$f" 2>/dev/null || echo 'root:100000:65536' >> "$f"
+done
 [ -f /etc/lsxve/lsxve.conf ] || install -m 0640 -o lsxve -g lsxve "$PK/etc/lsxve.conf" /etc/lsxve/lsxve.conf
 
 # SELinux labels: datastores hold VM disks, the ISO library holds install media

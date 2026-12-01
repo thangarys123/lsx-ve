@@ -10,6 +10,24 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+### Added
+- memtest86+ 7.20 (GPL-2.0, downloaded at build time with a pinned SHA-256) in the boot menu of the
+  installation medium (UEFI and legacy BIOS) and in the installed host's GRUB menu
+  (`/boot/lsxve`, `/etc/grub.d/39_lsxve_memtest`). It is not signed: on UEFI it starts only with
+  Secure Boot turned off, which the entry says.
+- The installed host's GRUB menu uses the installer's colours (`/etc/grub.d/05_lsxve_theme`) and is
+  always shown for 5 seconds. Existing hosts get it with the update (`install-lsxve.sh` runs
+  `grub2-mkconfig`).
+
+### Changed
+- LSX-VE installs only on UEFI firmware. Each install entry of the boot menu checks the firmware: in
+  legacy BIOS (CSM) mode the isolinux menu opens a "LSX-VE requires UEFI firmware" page and GRUB
+  shows the same message and returns to the menu, so nothing boots. The setup step (`%pre`) checks
+  again before any disk is touched. Rescue and the memory test still start in BIOS mode.
+
+Verified: unit tests, Python 3.9 compatibility check, boot menu generation; **not** booted on real
+UEFI / BIOS hardware yet.
+
 ## [1.2.0] - 2026-12-01
 
 Release **1.2.0** (build 20261201-0031), published as an update for installed hosts. Highlights of the 1.1.x

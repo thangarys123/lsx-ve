@@ -89,6 +89,21 @@ cat > /etc/motd <<MOTD
 
 MOTD
 
+# boot menu: the installer's look, always shown (5 s), with a memtest86+ entry
+if [ -d "$P/boot" ] && [ -d /etc/grub.d ]; then
+    install -d -m 0755 /boot/lsxve
+    install -m 0644 "$P/boot/memtest64.efi" "$P/boot/memtest64.bin" /boot/lsxve/
+    install -m 0755 "$PK/grub/05_lsxve_theme" "$PK/grub/39_lsxve_memtest" /etc/grub.d/
+    if [ -f /etc/default/grub ]; then
+        sed -i -e '/^GRUB_TIMEOUT_STYLE=/d' /etc/default/grub
+        echo 'GRUB_TIMEOUT_STYLE=menu' >> /etc/default/grub
+    fi
+    grub2-editenv - unset menu_auto_hide 2>/dev/null || true
+    if [ -f /boot/grub2/grub.cfg ] || [ -n "${LSXVE_OFFLINE:-}" ]; then
+        grub2-mkconfig -o /boot/grub2/grub.cfg >/dev/null 2>&1 || log "warning: grub2-mkconfig failed (boot menu unchanged)"
+    fi
+fi
+
 # no generic management panels on an LSX-VE host
 for u in cockpit.socket cockpit.service; do systemctl disable --now "$u" 2>/dev/null || true; done
 rm -f /etc/issue.d/cockpit.issue /etc/motd.d/cockpit 2>/dev/null || true

@@ -14,8 +14,9 @@
 #     2  swap    1 GiB
 #     3  isos   32 GiB    /lsxve/iso (ISO library)
 #     4  oslog 250 MiB    /var/log/lsxve (LSX-VE logs)
-#     5  firmware boot    EFI system partition 600 MiB (/boot/efi) on UEFI,
-#                         BIOS boot partition 2 MiB (GRUB) on legacy BIOS
+#     5  efi     600 MiB  EFI system partition (/boot/efi)
+#        (LSX-VE installs in UEFI mode only: require_uefi() stops a legacy BIOS boot
+#        before any disk is touched; plan() keeps the BIOS boot variant for tests only)
 #     6  root    rest     / (holds datastore1) - last, so it can simply be grown
 # Anaconda then only formats these partitions (part --onpart).
 # The graphical installer (MODE "gui") runs only the disk step here; Anaconda's
@@ -570,6 +571,25 @@ def find_media():
     return ""
 
 
+def require_uefi():
+    """LSX-VE installs only on UEFI firmware (the boot menus already refuse a legacy BIOS boot; this
+    also covers a hand-edited boot line). Nothing has been written to any disk at this point."""
+    if hardware_uefi():
+        return
+    chvt(6)
+    header("UEFI firmware required")
+    out(f"  {RED}This machine was started in legacy BIOS (CSM) mode.{RST}")
+    out()
+    out("  LSX-VE installs only on UEFI firmware. Nothing has been written to any disk.")
+    out("  Switch the firmware to UEFI mode (turn off CSM / Legacy boot), then start the")
+    out("  installer again from the UEFI boot entry of this medium.")
+    out()
+    pause("Press Enter to restart the machine")
+    subprocess.call(["systemctl", "reboot"])
+    time.sleep(60)
+    sys.exit(1)
+
+
 def main_gui():
     """Graphical install: only the disk is chosen here, because LSX-VE uses a fixed partition layout.
     The GUI's Installation Destination applies the generated kickstart partitioning (manual
@@ -588,6 +608,7 @@ def main_gui():
 
 
 def main():
+    require_uefi()
     if MODE == "gui":
         return main_gui()
     chvt(6)
@@ -649,5 +670,4 @@ except Exception as e:  # show the error instead of a silent anaconda failure
     pause("Press Enter to abort the installation")
     # non-zero exit: %pre --erroronfail stops Anaconda here with a clear message instead of
     # continuing without /tmp/lsxve-ks.cfg (a confusing %include error later)
-    sys.exit(1)
     sys.exit(1)

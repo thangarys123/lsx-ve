@@ -147,6 +147,9 @@ def payload(dist: Path, p: Path = TREE / "lsxve") -> None:
     shutil.copytree(ROOT / "packaging", p / "packaging", ignore=shutil.ignore_patterns("install-lsxve.sh"))
     shutil.copy(ROOT / "packaging" / "install-lsxve.sh", p / "install-lsxve.sh")
     (p / "VERSION").write_text(VERSION + "\n")
+    (p / "boot").mkdir()
+    for n, data in memtest().items():     # memtest86+ entry of the installed host's GRUB
+        (p / "boot" / n).write_bytes(data)
     for f in p.rglob("*"):  # LF line endings for everything executed on the host
         if f.is_file() and f.suffix in ("", ".sh", ".py", ".service", ".conf", ".rules", ".xml", ".sysctl",
                                          ".sysusers", ".tmpfiles", ".sysconfig", ".lsxve") and f.parent.name != "web":
@@ -183,14 +186,34 @@ def kargs(extra: str = "", text: bool = False) -> str:
             f"{(' ' + extra) if extra else ''}")
 
 
-def isolinux_cfg() -> None:
-    memtest = (TREE / "isolinux" / "memtest").exists()
-    cfg = f"""default vesamenu.c32
-timeout 100
+# memtest86+ (GPL-2.0, memtest.org) in both boot menus of the ISO and in the installed host's GRUB.
+# Unsigned: it starts only with Secure Boot turned off (shim refuses it otherwise).
+MEMTEST_VERSION = "7.20"
+MEMTEST_URL = f"https://memtest.org/download/v{MEMTEST_VERSION}/mt86plus_{MEMTEST_VERSION}.binaries.zip"
+MEMTEST_SHA256 = "8aa81b2ac218f4848af4c1a6cff1c1a8a6cdfa884f37c426b8185894b65f09c3"
 
-menu clear
+
+def memtest() -> dict:
+    """memtest64.efi (UEFI) + memtest64.bin (legacy BIOS) from the pinned, checksummed release zip."""
+    import urllib.request
+    import zipfile
+    z = CACHE / "memtest" / f"mt86plus_{MEMTEST_VERSION}.binaries.zip"
+    if not z.exists() or hashlib.sha256(z.read_bytes()).hexdigest() != MEMTEST_SHA256:
+        z.parent.mkdir(parents=True, exist_ok=True)
+        log(f"downloading {MEMTEST_URL}")
+        req = urllib.request.Request(MEMTEST_URL, headers={"User-Agent": repotool.UA})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = r.read()
+        if hashlib.sha256(data).hexdigest() != MEMTEST_SHA256:
+            raise SystemExit(f"memtest86+ {MEMTEST_VERSION}: SHA-256 mismatch for {MEMTEST_URL}")
+        z.write_bytes(data)
+    with zipfile.ZipFile(z) as zf:
+        return {n: zf.read(n) for n in ("memtest64.efi", "memtest64.bin")}
+
+
+# isolinux (vesamenu) look; the GRUB menus (ISO and installed host) use the same scheme in GRUB's colours
+VESA_THEME = """menu clear
 menu background splash.png
-menu title LSX-VE {VERSION} Installer
 menu vshift 10
 menu rows 10
 menu margin 10
@@ -203,18 +226,33 @@ menu color tabmsg 0 #ff7f93b3 #00000000 none
 menu color unsel 0 #ffc6d3e6 #00000000 none
 menu color hotsel 0 #ffffffff #ff2f6fd6 none
 menu color hotkey 0 #ff6ea8ff #00000000 none
+menu color disabled 0 #ffc6d3e6 #00000000 none
 menu color help 0 #ffc6d3e6 #00000000 none
 menu color timeout 0 #ffc6d3e6 #00000000 none
 menu color timeout_msg 0 #ff7f93b3 #00000000 none
 menu color cmdmark 0 #ff6ea8ff #00000000 none
 menu color cmdline 0 #ffffffff #00000000 none
+"""
+GRUB_THEME = """set menu_color_normal=light-gray/black
+set menu_color_highlight=white/blue
+set color_normal=light-gray/black
+"""
+
+
+def isolinux_cfg() -> None:
+    """Legacy BIOS boots the ISO through isolinux. LSX-VE installs only in UEFI mode, so the install
+    entries open a page that says so (nothing boots); rescue and the memory test still work."""
+    need_uefi = "  kernel vesamenu.c32\n  append uefi.cfg"
+    cfg = f"""default vesamenu.c32
+timeout 100
+
+{VESA_THEME}menu title LSX-VE {VERSION} Installer
 menu tabmsg Press Tab to edit boot options.
 
 label install
   menu label ^Install LSX-VE {VERSION}
   menu default
-  kernel vmlinuz
-  append initrd=initrd.img {kargs()}
+{need_uefi}
   text help
 	Graphical installer. You choose the target disk (nothing is erased
 	before you confirm), network, time zone and the root password.
@@ -222,8 +260,7 @@ label install
 
 label text
   menu label Install LSX-VE {VERSION} (^text mode)
-  kernel vmlinuz
-  append initrd=initrd.img {kargs(text=True)}
+{need_uefi}
   text help
 	Text-mode LSX-VE setup dialog: hardware check, disk selection with
 	typed confirmation, network, time and administrator account.
@@ -231,12 +268,10 @@ label text
 
 label basicvideo
   menu label Install LSX-VE {VERSION} (^basic graphics mode)
-  kernel vmlinuz
-  append initrd=initrd.img {kargs('nomodeset')}
+{need_uefi}
   text help
 	Use this when the graphical installer shows a grey or black screen
-	(newer graphics hardware): same installer with simple video. The text
-	mode installer works on every machine.
+	(newer graphics hardware): same installer with simple video.
   endtext
 
 menu separator
@@ -245,21 +280,62 @@ label rescue
   menu label ^Rescue an installed LSX-VE system
   kernel vmlinuz
   append initrd=initrd.img inst.stage2=hd:LABEL={LABEL} inst.rescue {NO_NOUVEAU} quiet
-{('''
+
 label memtest
-  menu label Run a ^memory test
-  kernel memtest
-''') if memtest else ''}
+  menu label Run a ^memory test (memtest86+ {MEMTEST_VERSION})
+  linux memtest
+
 label local
   menu label Boot from ^local drive
   localboot 0xffff
 """
-    (TREE / "isolinux" / "isolinux.cfg").write_text(cfg, newline="\n")
-    (TREE / "isolinux" / "boot.msg").write_text(f"\nLSX-VE {VERSION} - press Enter to boot the installer.\n",
-                                               newline="\n")
+    uefi = f"""default back
+timeout 0
+
+{VESA_THEME}menu title LSX-VE requires UEFI firmware
+
+label t1
+  menu label This machine was started in legacy BIOS (CSM) mode.
+  menu disable
+label t2
+  menu label LSX-VE installs only on UEFI firmware. Nothing was written.
+  menu disable
+label t3
+  menu label Switch the firmware to UEFI mode (turn off CSM / Legacy
+  menu disable
+label t4
+  menu label boot), then boot the UEFI entry of this medium.
+  menu disable
+
+menu separator
+
+label back
+  menu label ^Back to the boot menu
+  menu default
+  kernel vesamenu.c32
+  append isolinux.cfg
+"""
+    iso = TREE / "isolinux"
+    (iso / "isolinux.cfg").write_text(cfg, newline="\n")
+    (iso / "uefi.cfg").write_text(uefi, newline="\n")
+    (iso / "memtest").write_bytes(memtest()["memtest64.bin"])
+    (iso / "boot.msg").write_text(f"\nLSX-VE {VERSION} - press Enter to boot the installer.\n", newline="\n")
 
 
 def grub_cfg() -> str:
+    """UEFI boot menu of the ISO. Every install entry checks $grub_platform first: without UEFI it says
+    why and returns to the menu instead of booting."""
+    def install(title, args):
+        return f"""menuentry '{title}' --class fedora --class gnu-linux --class gnu --class os {{
+	if lsxve_uefi; then
+		linuxefi /images/pxeboot/vmlinuz {args}
+		initrdefi /images/pxeboot/initrd.img
+	fi
+}}
+"""
+    entries = (install("Install LSX-VE " + VERSION, kargs()) +
+               install("Install LSX-VE " + VERSION + " (text mode)", kargs(text=True)) +
+               install("Install LSX-VE " + VERSION + " (basic graphics mode - grey or black screen)", kargs("nomodeset")))
     return f"""set default="0"
 
 function load_video {{
@@ -270,6 +346,22 @@ function load_video {{
   insmod all_video
 }}
 
+# LSX-VE installs only on UEFI firmware
+function lsxve_uefi {{
+  if [ "$grub_platform" = "efi" ]; then return 0; fi
+  echo
+  echo "  LSX-VE requires UEFI firmware."
+  echo
+  echo "  This machine was started in legacy BIOS (CSM) mode. LSX-VE installs only"
+  echo "  on UEFI firmware; nothing was written to any disk. Switch the firmware to"
+  echo "  UEFI mode (turn off CSM / Legacy boot) and boot this medium again."
+  echo
+  echo "  Returning to the boot menu in 30 seconds (Esc returns now) ..."
+  sleep --interruptible 30
+  configfile "$config_file"
+  return 1
+}}
+
 load_video
 set gfxpayload=keep
 insmod gzio
@@ -277,26 +369,21 @@ insmod part_gpt
 insmod ext2
 
 set timeout=10
-set menu_color_normal=light-gray/black
-set menu_color_highlight=white/blue
-
+{GRUB_THEME}
 search --no-floppy --set=root -l '{LABEL}'
 
-menuentry 'Install LSX-VE {VERSION}' --class fedora --class gnu-linux --class gnu --class os {{
-	linuxefi /images/pxeboot/vmlinuz {kargs()}
-	initrdefi /images/pxeboot/initrd.img
-}}
-menuentry 'Install LSX-VE {VERSION} (text mode)' --class fedora --class gnu-linux --class gnu --class os {{
-	linuxefi /images/pxeboot/vmlinuz {kargs(text=True)}
-	initrdefi /images/pxeboot/initrd.img
-}}
-menuentry 'Install LSX-VE {VERSION} (basic graphics mode - grey or black screen)' --class fedora --class gnu-linux --class gnu --class os {{
-	linuxefi /images/pxeboot/vmlinuz {kargs('nomodeset')}
-	initrdefi /images/pxeboot/initrd.img
-}}
-menuentry 'Rescue an installed LSX-VE system' --class fedora --class gnu-linux --class gnu --class os {{
+{entries}menuentry 'Rescue an installed LSX-VE system' --class fedora --class gnu-linux --class gnu --class os {{
 	linuxefi /images/pxeboot/vmlinuz inst.stage2=hd:LABEL={LABEL} inst.rescue {NO_NOUVEAU} quiet
 	initrdefi /images/pxeboot/initrd.img
+}}
+menuentry 'Memory test (memtest86+ {MEMTEST_VERSION})' --class memtest {{
+	if [ "$grub_platform" = "efi" ]; then
+		echo "Starting memtest86+ ... It does not start while Secure Boot is on:"
+		echo "turn Secure Boot off in the UEFI firmware settings to run the memory test."
+		chainloader /memtest/memtest64.efi
+	else
+		linux16 /memtest/memtest64.bin
+	fi
 }}
 menuentry 'UEFI firmware settings' {{
 	fwsetup
@@ -305,6 +392,9 @@ menuentry 'UEFI firmware settings' {{
 
 
 def efi_boot() -> None:
+    (TREE / "memtest").mkdir(exist_ok=True)
+    for n, data in memtest().items():
+        (TREE / "memtest" / n).write_bytes(data)
     g = grub_cfg()
     for p in (TREE / "EFI" / "BOOT").glob("*.cfg"):
         if p.name.lower() == "grub.cfg":

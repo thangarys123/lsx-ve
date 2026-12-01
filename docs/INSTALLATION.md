@@ -6,7 +6,9 @@
   but VMs run in software emulation, which the installer, console and web UI all flag.
 * At least 4 GiB of RAM, with 16 GiB or more recommended.
 * One disk of at least 50 GiB for the system (fixed layout, see below).
-* UEFI (with or without Secure Boot) or legacy BIOS firmware.
+* UEFI firmware (with or without Secure Boot). LSX-VE installs only in UEFI mode: started in legacy
+  BIOS (CSM) mode, the boot menu shows "LSX-VE requires UEFI firmware" instead of starting the
+  installer, and nothing is written to any disk.
 
 ## Disk layout (fixed)
 
@@ -18,10 +20,10 @@ Both installers write the same partition table to the chosen disk. Other disks a
 | 2 (`sda2`) | 1 GiB | **swap** |
 | 3 (`sda3`) | 32 GiB | **isos**: `/lsxve/iso`, the ISO library |
 | 4 (`sda4`) | 250 MiB | **oslog**: `/var/log/lsxve`, the LSX-VE logs: `lsxve.log` (all `lsxve-*` services) and `hypervisor.log` (libvirt, QEMU, LXC), copied from the journal by rsyslog and rotated at 10 MiB (6 compressed generations, checked hourly); **the whole partition is emptied every 7 days** (`lsxve-log-purge.timer`, weekly, caught up at boot) |
-| 5 (`sda5`) | 600 MiB / 2 MiB | **firmware boot**: EFI system partition `/boot/efi` (FAT) on UEFI, or the 2 MiB "BIOS boot" partition for GRUB on legacy BIOS |
+| 5 (`sda5`) | 600 MiB | **efi**: EFI system partition `/boot/efi` (FAT) |
 | 6 (`sda6`) | rest | **root**: `/`. The local datastore `datastore1` is the directory `/lsxve/datastores/datastore1` on it. |
 
-All file systems are ext4 and the partition table is always GPT (BIOS and UEFI). Root is the
+All file systems are ext4 and the partition table is always GPT. Root is the
 last partition, so after enlarging the disk (for example a virtual disk) it grows in place:
 
 ```
@@ -32,6 +34,28 @@ resize2fs /dev/sda6                               # ext4 grows online
 
 NVMe disks are named `nvme0n1p1` … `nvme0n1p6`. The disk must be at least 51 GiB (1 + 1 + 32 GiB,
 the small partitions and at least 16 GiB for root). There is no LVM and no custom partitioning.
+
+## Boot menu
+
+The installation medium has the same menu in UEFI and legacy BIOS mode:
+
+| Entry | What it does |
+|---|---|
+| Install LSX-VE *version* | Graphical installer (default, starts after 10 seconds). |
+| Install LSX-VE *version* (text mode) | LSX-VE text-mode setup dialog. |
+| Install LSX-VE *version* (basic graphics mode) | Graphical installer with simple video, for a grey or black screen. |
+| Rescue an installed LSX-VE system | Rocky Linux rescue environment. |
+| Memory test (memtest86+ 7.20) | Tests the RAM. On UEFI it starts only with Secure Boot off (memtest86+ is not signed). |
+| UEFI firmware settings / Boot from local drive | UEFI / legacy BIOS. |
+
+Every install entry first checks the firmware. In legacy BIOS (CSM) mode it shows **LSX-VE requires
+UEFI firmware** and returns to the menu; the installer's own setup step checks again before it
+touches a disk.
+
+The installed host's GRUB menu has the same colours, is always shown for 5 seconds and has a
+**Memory test (memtest86+)** entry too (files in `/boot/lsxve`, entry from
+`/etc/grub.d/39_lsxve_memtest`; colours from `/etc/grub.d/05_lsxve_theme`). Hosts installed
+earlier get both with the next update.
 
 ## Graphical installer (default)
 

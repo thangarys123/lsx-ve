@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# memtest86+ entry of the LSX-VE boot menu, read by grub2-mkconfig.
+# memtest64.efi (UEFI) / memtest64.bin (legacy BIOS) are installed to /boot/lsxve by install-lsxve.sh.
+# memtest86+ is not signed: on UEFI it starts only with Secure Boot turned off.
+set -e
+. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib"
+
+DIR=/boot/lsxve
+[ -f "$DIR/memtest64.efi" ] || exit 0
+DEV="$(${grub_probe:-grub2-probe} --target=device "$DIR/memtest64.efi")"
+REL="$(make_system_path_relative_to_its_root "$DIR")"
+
+echo "menuentry 'Memory test (memtest86+)' --class memtest {"
+prepare_grub_to_access_device "$DEV" | sed -e 's/^/\t/'
+cat <<EOF
+	if [ "\$grub_platform" = "efi" ]; then
+		echo "Starting memtest86+ ... It does not start while Secure Boot is on:"
+		echo "turn Secure Boot off in the UEFI firmware settings to run the memory test."
+		chainloader $REL/memtest64.efi
+	else
+		linux16 $REL/memtest64.bin
+	fi
+}
+EOF

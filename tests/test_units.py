@@ -200,6 +200,22 @@ class DiskLayout(unittest.TestCase):
         self.assertIn("-xdev", sv)
         self.assertIn("OnCalendar=hourly", (pk / "etc" / "lsxve-logrotate-timer.conf").read_text(encoding="utf-8"))
 
+    def test_installed_boot_menu(self):
+        """Installed host GRUB: installer colours, menu always shown, memtest86+ entry (UEFI + BIOS)."""
+        pk = ROOT / "packaging"
+        theme = (pk / "grub" / "05_lsxve_theme").read_text(encoding="utf-8")
+        self.assertIn("set menu_color_highlight=white/blue", theme)
+        mt = (pk / "grub" / "39_lsxve_memtest").read_text(encoding="utf-8")
+        self.assertIn("chainloader $REL/memtest64.efi", mt)
+        self.assertIn("linux16 $REL/memtest64.bin", mt)
+        self.assertIn("prepare_grub_to_access_device", mt)
+        inst = (pk / "install-lsxve.sh").read_text(encoding="utf-8")
+        self.assertIn('"$PK/grub/05_lsxve_theme" "$PK/grub/39_lsxve_memtest" /etc/grub.d/', inst)
+        self.assertIn("GRUB_TIMEOUT_STYLE=menu", inst)
+        self.assertIn("grub2-mkconfig -o /boot/grub2/grub.cfg", inst)
+        setup = (ROOT / "installer" / "lsxve-setup.py").read_text(encoding="utf-8")
+        self.assertIn("def main():\n    require_uefi()", setup)
+
 
 class Validation(unittest.TestCase):
     def test_names(self):

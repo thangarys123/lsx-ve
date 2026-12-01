@@ -78,16 +78,25 @@ def main(path: str) -> int:
     check(total - iso_end >= 33 * 512, f"backup GPT lies in padding after the ISO data ({total - iso_end} bytes)")
 
     isocfg = read("/isolinux/isolinux.cfg").decode()
-    check(f"LABEL={label}" in isocfg and "inst.ks=hd:LABEL=" in isocfg, "isolinux.cfg uses new label + kickstart")
+    check(f"LABEL={label}" in isocfg, "isolinux.cfg uses new label")
     default = isocfg.split("menu default", 1)[1].split("\nlabel ", 1)[0]
-    check(":/ks.cfg " in default and "inst.text" not in default, "isolinux default entry = graphical installer")
-    check(":/ks-text.cfg inst.text" in isocfg, "isolinux offers text-mode installer")
+    check("append uefi.cfg" in default and "inst.ks" not in isocfg,
+          "isolinux (legacy BIOS) install entries show the UEFI-required page instead of booting")
+    ucfg = read("/isolinux/uefi.cfg").decode()
+    check("requires UEFI" in ucfg and "append isolinux.cfg" in ucfg, "isolinux UEFI-required page leads back")
+    check("label memtest" in isocfg and "linux memtest" in isocfg and len(read("/isolinux/memtest")) > 100000,
+          "isolinux memtest86+ entry")
     check("Rocky" not in isocfg, "isolinux menu rebranded")
     gcfg = read("/EFI/BOOT/grub.cfg").decode()
     check(f"-l '{label}'" in gcfg and "inst.ks=" in gcfg, "EFI grub.cfg (ISO) uses new label + kickstart")
     first = gcfg.split("menuentry ", 2)[1]
     check(":/ks.cfg " in first and "inst.text" not in first and ":/ks-text.cfg inst.text" in gcfg,
           "EFI grub default entry = graphical installer, text mode offered")
+    check(gcfg.count("if lsxve_uefi; then") == 3 and '"$grub_platform" = "efi"' in gcfg,
+          "EFI grub install entries check for UEFI firmware")
+    check("chainloader /memtest/memtest64.efi" in gcfg and read("/memtest/memtest64.efi")[:2] == b"MZ"
+          and exists("/memtest/memtest64.bin"), "EFI grub memtest86+ entry + files")
+    check(read("/lsxve/boot/memtest64.efi")[:2] == b"MZ", "memtest86+ in the payload (installed host GRUB)")
     fat = fatimg.FatImage(read("/images/efiboot.img"))
     check(fat.read("/EFI/BOOT/grub.cfg").decode() == gcfg, "efiboot.img grub.cfg identical to ISO grub.cfg")
     check(fat.read("/EFI/BOOT/BOOTX64.EFI")[:2] == b"MZ", "efiboot.img shim present (Secure Boot chain unchanged)")

@@ -147,8 +147,9 @@ def main(path: str) -> int:
     check(b"blacklist nouveau" in read("/lsxve/packaging/etc/lsxve-modprobe-nouveau.conf")
           and b"lsxve-modprobe-nouveau.conf" in read("/lsxve/install-lsxve.sh"),
           "host blacklists nouveau (NVIDIA card next to integrated graphics)")
-    check(read("/isolinux/isolinux.cfg").count(b"rd.driver.blacklist=nouveau") >= 3
-          and b"rd.driver.blacklist=nouveau" in read("/EFI/BOOT/grub.cfg"),
+    # isolinux (legacy BIOS) boots only the rescue entry; the installer starts from the UEFI GRUB menu
+    check(read("/isolinux/isolinux.cfg").count(b"rd.driver.blacklist=nouveau") >= 1
+          and read("/EFI/BOOT/grub.cfg").count(b"rd.driver.blacklist=nouveau") >= 4,
           "installer boot menus blacklist nouveau (grey screen with NVIDIA + integrated graphics)")
     check(".lsxve-datastore" in ks and ".lsxve-datastore" in gks, "datastore1 directory created on root")
     pk = ks.split("\n%packages", 1)[1].split("\n%end", 1)[0].splitlines()[1:]

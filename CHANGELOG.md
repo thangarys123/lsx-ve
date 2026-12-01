@@ -10,6 +10,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-01
+
+Release **1.2.1** (build 20261201-0713): installation ISO `LSX-VE-1.2.1-x86_64.iso` and update for
+installed hosts.
+
 ### Added
 - memtest86+ 7.20 (GPL-2.0, downloaded at build time with a pinned SHA-256) in the boot menu of the
   installation medium (UEFI and legacy BIOS) and in the installed host's GRUB menu
@@ -25,8 +30,8 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
   shows the same message and returns to the menu, so nothing boots. The setup step (`%pre`) checks
   again before any disk is touched. Rescue and the memory test still start in BIOS mode.
 
-Verified: unit tests, Python 3.9 compatibility check, boot menu generation; **not** booted on real
-UEFI / BIOS hardware yet.
+Verified: unit tests, Python 3.9 compatibility check, ISO structure check (`verify_iso.py`, 0
+failures); **not** booted on real UEFI / BIOS hardware yet.
 
 ## [1.2.0] - 2026-12-01
 

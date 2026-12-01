@@ -10,6 +10,11 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-01
+
+Release **1.2.2** (build 20261201-0739), published as an update for installed hosts (the installation ISO
+stays 1.2.1).
+
 ### Added
 - Alarm e-mail notifications (ESXi alarm action "send a notification e-mail"): SMTP server with STARTTLS /
   TLS / none, optional login, sender, up to 10 recipients, warning+critical or critical only, optionally

@@ -10,6 +10,22 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-12-01
+
+Update **1.2.7** for installed hosts (the installation ISO stays 1.2.4).
+
+### Changed
+- VM **Edit settings** looks like the vSphere Client: two tabs (Virtual Hardware, VM Options) and an
+  expandable hardware list (CPU, Memory, Hard disk, Network adapter, CD/DVD drive, Video card, Sound card,
+  USB controller, passthrough devices, serial ports) with the main control in the row, Connected / Remove on
+  the right and the details (hot add, shares, limits, IOPS, adapter type, VBIOS) in the expanded row.
+  **Add new device** menu (hard disk, network adapter, serial port, GPU, PCI, USB). CD/DVD has a
+  Connected checkbox. VM Options holds name, guest OS, notes, boot order, autostart and the GPU options.
+  Nothing changes in what can be configured or how it is saved.
+
+Verified: TypeScript check, web build, the dialog rendered against mocked VM data in the dev server (both
+tabs, expand / collapse, Add new device menu); saving was not exercised and not on a real host.
+
 ## [1.2.6] - 2026-12-01
 
 Update **1.2.6** for installed hosts (the installation ISO stays 1.2.4).

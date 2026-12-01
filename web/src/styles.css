@@ -486,3 +486,29 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .field input.invalid { border-color: var(--err); }
 .linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .linkbtn:hover { color: #fff; }
+
+/* ---------- Edit Settings (vSphere-style hardware list) ---------- */
+.es-sep { display: inline-block; width: 1px; height: 18px; background: var(--border-2); margin: 0 12px; vertical-align: middle; }
+.es-tabs { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+.es-tabs .tabs { border-bottom: 0; margin-bottom: 0; }
+.es-tabs .dropdown { margin-bottom: 6px; }
+.hwl { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-2); min-height: 320px; }
+.hwr { border-bottom: 1px solid var(--border); }
+.hwr:last-child { border-bottom: 0; }
+.hwr-h { display: grid; grid-template-columns: 24px 190px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 10px 7px 6px; min-height: 42px; }
+.hwr.wide .hwr-h { grid-template-columns: 24px 190px minmax(0, 1fr) auto; }
+.hwr-chev { background: none; border: 0; color: var(--text-2); width: 24px; height: 24px; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.hwr-chev:disabled { cursor: default; }
+.hwr-label { display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; font-size: 13.5px; }
+.hwr-label svg { color: var(--muted); }
+.hwr-main { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.hwr-right { display: flex; align-items: center; gap: 14px; justify-content: flex-end; min-width: 120px; }
+.hwr.open { background: var(--panel); }
+.hwr-body { padding: 4px 16px 14px 40px; border-top: 1px dashed var(--border); padding-top: 12px; }
+.hwr.removed .hwr-main, .hwr.removed .hwr-label { opacity: .5; text-decoration: line-through; }
+.hwr.new .hwr-label { color: #9ec8ff; }
+.hwr-note { padding: 6px 12px 8px 40px; border-bottom: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .hwr-h { grid-template-columns: 24px 1fr; }
+  .hwr-main, .hwr-right { grid-column: 2; justify-content: flex-start; }
+}

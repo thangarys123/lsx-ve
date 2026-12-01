@@ -592,6 +592,9 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     : d.used_by.filter((n: string) => n !== vm.name).length ? `used by ${d.used_by.filter((n: string) => n !== vm.name).join(", ")}` : undefined;
   const addPci = (list: any[], gpu: boolean) => setAddDevs([...addDevs, ...list.map((d: any, i: number) => ({ type: "pci", address: d.address, gpu: gpu && i === 0, label: `${d.vendor} ${d.product}`.trim(), ids: d.vendor_id ? `${d.vendor_id}:${d.product_id}` : undefined }))]);
   const hasGpu = (vm.hostdevs ?? []).some((h: any) => h.gpu && !rmDevs.includes(h.id)) || addDevs.some((x) => x.gpu) || !!vm.hide_hypervisor;
+  const [tab, setTab] = useState("hw");
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const [pick, setPick] = useState<"" | "gpu" | "pci" | "usb">("");
   const { run, busy } = useAction();
   useEffect(() => {
     const hmhz = ctx.data?.[0]?.host_mhz;
@@ -652,292 +655,334 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
     if (r) onClose();
   };
   const mv = (i: number, d: number) => { const x = [...boot]; const j = i + d; if (j < 0 || j >= x.length) return; [x[i], x[j]] = [x[j], x[i]]; setBoot(x); };
+  const isOpen = (id: string) => !!openRows[id];
+  const tgl = (id: string) => setOpenRows({ ...openRows, [id]: !openRows[id] });
+  const sel = { width: "100%" } as const;
+  const gb = (d: any) => Math.ceil(d.capacity / 1073741824);
+  const newDevTitle = pick === "gpu" ? "New GPU" : pick === "pci" ? "New PCI device" : "New USB device";
   return (
-    <Modal title={`Edit settings — ${vm.name}`} icon="edit" size="wide" onClose={onClose}
+    <Modal title={<>Edit Settings<span className="es-sep" />{vm.name}</>} size="wide" onClose={onClose}
       footer={<><span className="left">{running && "VM is running: CPU, memory, boot order and SATA changes apply at the next power on; VirtIO/SCSI disks, CD media and the network and cable of adapters are changed live (adapter type: power off)."}</span>
-        <Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={save}>Save</Btn></>}>
-      <div className="grid c2">
-        <Panel title="General">
-          <div className="form">
-            <NameField label="Name" kind="vmname" value={name} onChange={setName} disabled={running || vm.snapshots.length > 0}
-              help={running ? "Power off the VM to rename it." : vm.snapshots.length ? "VMs with snapshots cannot be renamed." : undefined} />
-            <Field label="Guest operating system" help="Changing the family switches device models for new disks and adapters; existing devices are kept.">
-              <select value={(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? osVariant : "__custom"}
-                onChange={(e) => {
-                  if (e.target.value === "__custom") return;
-                  const c = (hv.os_catalog ?? []).find((x: any) => x.label === e.target.value);
-                  if (c) { setOsVariant(c.label); setOsType(c.family); }
-                }}>
-                {Object.entries(hv.os_types).map(([fam, famLabel]) => (
-                  <optgroup key={fam} label={String(famLabel)}>
-                    {(hv.os_catalog ?? []).filter((c: any) => c.family === fam).map((c: any) => <option key={c.id} value={c.label}>{c.label}</option>)}
-                  </optgroup>
-                ))}
-                <option value="__custom">{osVariant && !(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? `Other: ${osVariant}` : "Other (custom)"}</option>
-              </select>
-            </Field>
-            <Field label="Notes"><textarea value={desc} onChange={(e) => setDesc(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
-            <div className="kv small"><div>Firmware</div><div>{vm.hardware.firmware.toUpperCase()}{vm.hardware.secure_boot ? " + Secure Boot" : ""} <span className="muted">(fixed at creation)</span></div></div>
-          </div>
-        </Panel>
-        <Panel title="CPU, memory and boot">
-          <div className="form">
-            <div className="row">
-              <Field label="vCPUs" help={running && res.cpu_hotadd ? `CPU hot add: up to ${res.vcpus_max} vCPUs live` : undefined}><input type="number" min={1} max={hv.host_threads} value={vcpus} onChange={(e) => setVcpus(Number(e.target.value))} /></Field>
-              <Field label="Memory" help={running && res.mem_hotadd ? `Memory hot add: +128 MiB steps live, up to ${mib(res.mem_max_mib)} (${(res.mem_slots ?? 16) - (res.mem_dimms ?? 0)} of ${res.mem_slots ?? 16} slots free)` : undefined}><div className="unit-input"><input type="number" min={128} step={running && res.mem_hotadd ? 128 : 256} value={mem} onChange={(e) => setMem(Number(e.target.value))} /><span>MiB</span></div></Field>
+        <Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy} onClick={save}>OK</Btn></>}>
+      <div className="es">
+        <div className="es-tabs">
+          <Tabs tabs={[["hw", "Virtual Hardware"], ["opts", "VM Options"]]} value={tab} onChange={setTab} />
+          {tab === "hw" && <Dropdown label="ADD NEW DEVICE" align="right" items={[
+            { label: "Hard Disk", icon: "disk", onClick: () => { setAddDisks([...addDisks, { datastore: dsList[0]?.name ?? "default", size_gib: 16, bus: "virtio", provisioning: "thin" }]); setOpenRows({ ...openRows, [`nd:${addDisks.length}`]: true }); } },
+            { label: "Network Adapter", icon: "nic", disabled: vnets.length + bridges.length === 0, onClick: () => setAddNics([...addNics, { type: vnets.length ? "network" : "bridge", source: vnets[0]?.name ?? bridges[0]?.name, model: "virtio" }]) },
+            { label: "Serial Port", icon: "console", disabled: running || serials.length + addSer.length >= 4 || dsList.length === 0,
+              onClick: () => setAddSer([...addSer, { type: "file", datastore: dsList.find((p: any) => !p.type || p.type === "dir" || p.type === "netfs")?.name ?? dsList[0].name, file: `${vm.name}-com${serials.length + addSer.length + 1}.log`, host: "", port: 7001, protocol: "telnet" }]) },
+            "sep",
+            { label: "GPU", icon: "vm", disabled: running || !devs.data?.iommu, onClick: () => setPick("gpu") },
+            { label: "PCI Device", icon: "cpu", disabled: running || !devs.data?.iommu, onClick: () => setPick("pci") },
+            { label: "USB Device", icon: "plus", onClick: () => setPick("usb") },
+          ]} />}
+        </div>
+
+        {tab === "hw" && <div className="hwl">
+          <EsRow id="cpu" open={isOpen("cpu")} onToggle={tgl} label="CPU" icon="cpu"
+            main={<input type="number" min={1} max={hv.host_threads} value={vcpus} style={{ width: 90 }} onChange={(e) => setVcpus(Number(e.target.value))} />}
+            right={running && res.cpu_hotadd ? <span className="small muted">hot add up to {res.vcpus_max}</span> : undefined}>
+            <div className="form">
+              <label className="check"><input type="checkbox" checked={hotadd} onChange={(e) => setHotadd(e.target.checked)} /> Enable CPU hot add <span className="small muted">(add vCPUs while the VM runs; takes effect at the next power on)</span></label>
+              <div className="row">
+                <Field label="Shares" help="Relative priority when the host CPU is contended">
+                  <select value={[500, 1000, 2000].map((x) => x * vcpus).includes(shares) ? String(shares) : "custom"}
+                    onChange={(e) => e.target.value !== "custom" && setShares(Number(e.target.value))}>
+                    <option value={500 * vcpus}>Low ({500 * vcpus})</option>
+                    <option value={1000 * vcpus}>Normal ({1000 * vcpus})</option>
+                    <option value={2000 * vcpus}>High ({2000 * vcpus})</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </Field>
+                <Field label="Shares value"><input type="number" min={2} max={262144} value={shares} onChange={(e) => setShares(Number(e.target.value))} /></Field>
+                <Field label="Limit" help={`0 = unlimited. Host CPU: ${hv.host_mhz || "?"} MHz per thread, VM maximum ${(hv.host_mhz || 0) * vcpus} MHz.`}>
+                  <div className="unit-input"><input type="number" min={0} step={100} value={limitMhz} onChange={(e) => setLimitMhz(Number(e.target.value))} /><span>MHz</span></div>
+                </Field>
+              </div>
             </div>
-            <Field label="CD/DVD media" help={cdrom.startsWith("host:") ? "Physical drive of the host: the VM reads the disc that is in it; change discs on the host." : undefined}>
-              <select value={cdrom} onChange={(e) => setCdrom(e.target.value)} disabled={vm.hardware.cdroms.length === 0}>
-                <option value="">Empty (eject)</option>
-                <optgroup label="Datastore ISO file">
-                  {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name}</option>)}
-                </optgroup>
-                {(devs.data?.optical ?? []).length > 0 && <optgroup label="Host CD/DVD drive">
-                  {devs.data.optical.map((d: any) => { const other = d.used_by.filter((n: string) => n !== vm.name);
-                    return <option key={d.id} value={d.id} disabled={other.length > 0 && cdrom !== d.id}>
-                      /dev/{d.name} {[d.vendor, d.model].filter(Boolean).join(" ")}{d.media ? "" : " (no disc)"}{other.length ? ` — used by ${other.join(", ")}` : ""}</option>; })}
-                </optgroup>}
-              </select>
-            </Field>
-            <Field label="Boot order">
-              <ul className="list-reset order-list">{boot.map((b, i) => <li key={b}><span className="badge">{i + 1}</span>{b}<span style={{ flex: 1 }} /><Btn size="sm" disabled={i === 0} onClick={() => mv(i, -1)}>▲</Btn><Btn size="sm" disabled={i === boot.length - 1} onClick={() => mv(i, 1)}>▼</Btn></li>)}</ul>
-            </Field>
-          </div>
-        </Panel>
-        <Panel title="Hard disks">
-          <div className="form">
-            {vm.hardware.disks.map((d: any) => (
-              <div key={d.target} style={{ borderBottom: "1px solid var(--border)", paddingBottom: 6 }}>
-                <div className="row">
-                  <span className="mono" style={{ width: 50 }}>{d.target}</span>
-                  <span style={{ flex: 1 }}>{d.bus} · {d.format || "raw"} · {d.datastore ?? "external"}</span>
-                  <div className="unit-input" style={{ width: 120 }} title={vm.snapshots.length ? "Disks of a VM with snapshots cannot be extended" : "Extend the disk (cannot shrink)"}>
-                    <input type="number" min={Math.ceil(d.capacity / 1073741824)} disabled={vm.snapshots.length > 0 || removeDisks.includes(d.target)}
-                      value={sizes[d.target] ?? Math.ceil(d.capacity / 1073741824)} onChange={(e) => setSizes({ ...sizes, [d.target]: Number(e.target.value) })} /><span>GiB</span>
-                  </div>
-                  <label className="check"><input type="checkbox" checked={removeDisks.includes(d.target)} onChange={(e) => setRemoveDisks(e.target.checked ? [...removeDisks, d.target] : removeDisks.filter((x) => x !== d.target))} /> Remove</label>
-                </div>
-                <div className="row small" style={{ marginTop: 4 }}>
-                  <span className="muted" style={{ width: 50 }} />
+          </EsRow>
+
+          <EsRow id="mem" open={isOpen("mem")} onToggle={tgl} label="Memory" icon="memory"
+            main={<div className="unit-input" style={{ width: 170 }}><input type="number" min={128} step={running && res.mem_hotadd ? 128 : 256} value={mem} onChange={(e) => setMem(Number(e.target.value))} /><span>MiB</span></div>}
+            right={running && res.mem_hotadd ? <span className="small muted">hot add up to {mib(res.mem_max_mib)}</span> : undefined}>
+            <div className="form">
+              <label className="check"><input type="checkbox" checked={memHot} onChange={(e) => setMemHot(e.target.checked)} /> Enable memory hot add <span className="small muted">(add memory while the VM runs, up to the host RAM; Linux and Windows Server guests; takes effect at the next power on)</span></label>
+              <label className="check"><input type="checkbox" checked={memLock} onChange={(e) => setMemLock(e.target.checked)} /> Reserve all guest memory <span className="small muted">(locked in host RAM, never swapped; at the next power on)</span></label>
+              {running && res.mem_hotadd && <div className="small muted">Memory hot add: +128 MiB steps live, {(res.mem_slots ?? 16) - (res.mem_dimms ?? 0)} of {res.mem_slots ?? 16} slots free.</div>}
+            </div>
+          </EsRow>
+
+          {vm.hardware.disks.map((d: any, i: number) => {
+            const rm = removeDisks.includes(d.target);
+            return (
+              <EsRow key={d.target} id={`disk:${d.target}`} open={isOpen(`disk:${d.target}`)} onToggle={tgl} label={`Hard disk ${i + 1}`} icon="disk" removed={rm}
+                main={<div className="unit-input" style={{ width: 170 }} title={vm.snapshots.length ? "Disks of a VM with snapshots cannot be extended" : "Extend the disk (cannot shrink)"}>
+                  <input type="number" min={gb(d)} disabled={vm.snapshots.length > 0 || rm} value={sizes[d.target] ?? gb(d)} onChange={(e) => setSizes({ ...sizes, [d.target]: Number(e.target.value) })} /><span>GiB</span></div>}
+                right={<label className="check"><input type="checkbox" checked={rm} onChange={(e) => setRemoveDisks(e.target.checked ? [...removeDisks, d.target] : removeDisks.filter((x) => x !== d.target))} /> Remove</label>}>
+                <div className="kv small"><div>Location</div><div>{d.datastore ?? "external"}</div><div>Controller</div><div>{d.bus} <span className="mono muted">({d.target})</span></div><div>Format</div><div>{d.format || "raw"}</div></div>
+                <div className="row small" style={{ marginTop: 8 }}>
                   <span className="muted">Limit</span>
-                  <div className="unit-input" style={{ width: 120 }}><input type="number" min={0} value={limits[d.target]?.iops ?? d.iops_limit ?? 0}
+                  <div className="unit-input" style={{ width: 130 }}><input type="number" min={0} value={limits[d.target]?.iops ?? d.iops_limit ?? 0}
                     onChange={(e) => setLimits({ ...limits, [d.target]: { iops: Number(e.target.value), mbps: limits[d.target]?.mbps ?? Math.round((d.bps_limit ?? 0) / 1048576) } })} /><span>IOPS</span></div>
-                  <div className="unit-input" style={{ width: 120 }}><input type="number" min={0} value={limits[d.target]?.mbps ?? Math.round((d.bps_limit ?? 0) / 1048576)}
+                  <div className="unit-input" style={{ width: 130 }}><input type="number" min={0} value={limits[d.target]?.mbps ?? Math.round((d.bps_limit ?? 0) / 1048576)}
                     onChange={(e) => setLimits({ ...limits, [d.target]: { iops: limits[d.target]?.iops ?? d.iops_limit ?? 0, mbps: Number(e.target.value) } })} /><span>MB/s</span></div>
                   <span className="muted">0 = unlimited</span>
                 </div>
+              </EsRow>
+            );
+          })}
+          {addDisks.map((d, i) => (
+            <EsRow key={`nd${i}`} id={`nd:${i}`} open={isOpen(`nd:${i}`)} onToggle={tgl} label="New Hard disk" icon="disk" isNew
+              main={<div className="unit-input" style={{ width: 170 }}><input type="number" min={1} value={d.size_gib} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, size_gib: Number(e.target.value) } : x))} /><span>GiB</span></div>}
+              right={<Btn icon="trash" kind="danger" onClick={() => setAddDisks(addDisks.filter((_, j) => j !== i))} />}>
+              <div className="row">
+                <Field label="Location"><select value={d.datastore} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, datastore: e.target.value } : x))}>{dsList.map((p: any) => <option key={p.name}>{p.name}</option>)}</select></Field>
+                <Field label="Controller"><select value={d.bus} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, bus: e.target.value } : x))}>{hv.disk_buses.map((b: string) => <option key={b}>{b}</option>)}</select></Field>
+                <Field label="Disk provisioning"><select value={d.provisioning} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, provisioning: e.target.value } : x))}><option value="thin">Thin provision</option><option value="thick">Thick provision</option></select></Field>
               </div>
-            ))}
-            {Object.keys(sizes).length > 0 && <div className="small muted">Extending a disk does not grow the partition or file system inside the guest — extend them in the guest OS afterwards.</div>}
-            {removeDisks.length > 0 && <label className="check" style={{ color: "#ffb4ae" }}><input type="checkbox" checked={deleteRemoved} onChange={(e) => setDeleteRemoved(e.target.checked)} /> Delete removed disk files from the datastore (irreversible)</label>}
-            {addDisks.map((d, i) => (
-              <div key={i} className="row">
-                <select value={d.datastore} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, datastore: e.target.value } : x))} style={{ width: 150 }}>{dsList.map((p: any) => <option key={p.name}>{p.name}</option>)}</select>
-                <div className="unit-input" style={{ width: 120 }}><input type="number" min={1} value={d.size_gib} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, size_gib: Number(e.target.value) } : x))} /><span>GiB</span></div>
-                <select value={d.bus} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, bus: e.target.value } : x))} style={{ width: 110 }}>{hv.disk_buses.map((b: string) => <option key={b}>{b}</option>)}</select>
-                <select value={d.provisioning} onChange={(e) => setAddDisks(addDisks.map((x, j) => j === i ? { ...x, provisioning: e.target.value } : x))} style={{ width: 90 }}><option value="thin">thin</option><option value="thick">thick</option></select>
-                <Btn icon="trash" kind="danger" onClick={() => setAddDisks(addDisks.filter((_, j) => j !== i))} />
-              </div>
-            ))}
-            <div><Btn icon="plus" kind="outline" size="sm" onClick={() => setAddDisks([...addDisks, { datastore: dsList[0]?.name ?? "default", size_gib: 16, bus: "virtio", provisioning: "thin" }])}>Add hard disk</Btn></div>
-          </div>
-        </Panel>
-        <Panel title="Network adapters">
-          <div className="form">
-            {vm.hardware.nics.map((n: any) => {
-              const e = nicEdits[n.mac] ?? { mac: n.mac, type: n.type, source: n.source, model: n.model, connected: n.link === "up" };
-              const set = (p: any) => setNicEdits({ ...nicEdits, [n.mac]: { ...e, ...p } });
-              return (
-                <div key={n.mac} className="row">
-                  <span className="mono small" style={{ width: 120 }}>{n.mac}</span>
-                  <select value={`${e.type}:${e.source}`} onChange={(ev) => { const [t, ...s] = ev.target.value.split(":"); set({ type: t, source: s.join(":") }); }} style={{ flex: 1 }}>
-                    {vnets.map((v: any) => <option key={v.name} value={`network:${v.name}`}>{v.name} (virtual network)</option>)}
-                    {bridges.map((b: any) => <option key={b.name} value={`bridge:${b.name}`}>{b.name} (bridge)</option>)}
-                    {!vnets.find((v: any) => v.name === n.source) && !bridges.find((b: any) => b.name === n.source) && <option value={`${n.type}:${n.source}`}>{n.source}</option>}
-                  </select>
-                  <select value={e.model} disabled={running} style={{ width: 110 }}
-                    title={running ? "Power off the VM to change the adapter type" : "Adapter type (the guest sees a new network card)"}
-                    onChange={(ev) => set({ model: ev.target.value })}>
-                    {Array.from(new Set([...(hv.nic_models ?? []), n.model])).map((m: string) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                  <label className="check"><input type="checkbox" checked={e.connected} onChange={(ev) => set({ connected: ev.target.checked })} /> Connected</label>
-                  <label className="check"><input type="checkbox" checked={removeNics.includes(n.mac)} onChange={(ev) => setRemoveNics(ev.target.checked ? [...removeNics, n.mac] : removeNics.filter((x) => x !== n.mac))} /> Remove</label>
-                </div>
-              );
-            })}
-            {addNics.map((n, i) => (
-              <div key={i} className="row">
-                <select value={`${n.type}:${n.source}`} onChange={(ev) => { const [t, ...s] = ev.target.value.split(":"); setAddNics(addNics.map((x, j) => j === i ? { ...x, type: t, source: s.join(":") } : x)); }} style={{ flex: 1 }}>
+            </EsRow>
+          ))}
+          {removeDisks.length > 0 && <div className="hwr-note"><label className="check" style={{ color: "#ffb4ae" }}><input type="checkbox" checked={deleteRemoved} onChange={(e) => setDeleteRemoved(e.target.checked)} /> Delete removed disk files from the datastore (irreversible)</label></div>}
+          {Object.keys(sizes).length > 0 && <div className="hwr-note small muted">Extending a disk does not grow the partition or file system inside the guest — extend them in the guest OS afterwards.</div>}
+
+          <EsRow id="ctl" open={false} onToggle={tgl} label="Disk controller" icon="storage" plain
+            main={<span>{Array.from(new Set(vm.hardware.disks.map((d: any) => String(d.bus)))).join(", ") || "—"}</span>} />
+
+          {vm.hardware.nics.map((n: any, i: number) => {
+            const e = nicEdits[n.mac] ?? { mac: n.mac, type: n.type, source: n.source, model: n.model, connected: n.link === "up" };
+            const set = (p: any) => setNicEdits({ ...nicEdits, [n.mac]: { ...e, ...p } });
+            const rm = removeNics.includes(n.mac);
+            return (
+              <EsRow key={n.mac} id={`nic:${n.mac}`} open={isOpen(`nic:${n.mac}`)} onToggle={tgl} label={`Network adapter ${i + 1}`} icon="nic" removed={rm}
+                main={<select value={`${e.type}:${e.source}`} style={sel} onChange={(ev) => { const [t, ...s] = ev.target.value.split(":"); set({ type: t, source: s.join(":") }); }}>
                   {vnets.map((v: any) => <option key={v.name} value={`network:${v.name}`}>{v.name} (virtual network)</option>)}
                   {bridges.map((b: any) => <option key={b.name} value={`bridge:${b.name}`}>{b.name} (bridge)</option>)}
-                </select>
-                <select value={n.model} onChange={(ev) => setAddNics(addNics.map((x, j) => j === i ? { ...x, model: ev.target.value } : x))} style={{ width: 110 }}>{hv.nic_models.map((m: string) => <option key={m}>{m}</option>)}</select>
-                <Btn icon="trash" kind="danger" onClick={() => setAddNics(addNics.filter((_, j) => j !== i))} />
-              </div>
-            ))}
-            <div><Btn icon="plus" kind="outline" size="sm" disabled={vnets.length + bridges.length === 0} onClick={() => setAddNics([...addNics, { type: vnets.length ? "network" : "bridge", source: vnets[0]?.name ?? bridges[0]?.name, model: "virtio" }])}>Add network adapter</Btn></div>
-          </div>
-        </Panel>
-        <Panel title="Resource allocation">
-          <div className="form">
-            <label className="check"><input type="checkbox" checked={hotadd} onChange={(e) => setHotadd(e.target.checked)} /> Enable CPU hot add <span className="small muted">(add vCPUs while the VM runs; takes effect at the next power on)</span></label>
+                  {!vnets.find((v: any) => v.name === n.source) && !bridges.find((b: any) => b.name === n.source) && <option value={`${n.type}:${n.source}`}>{n.source}</option>}
+                </select>}
+                right={<><label className="check"><input type="checkbox" checked={e.connected} onChange={(ev) => set({ connected: ev.target.checked })} /> Connected</label>
+                  <label className="check"><input type="checkbox" checked={rm} onChange={(ev) => setRemoveNics(ev.target.checked ? [...removeNics, n.mac] : removeNics.filter((x) => x !== n.mac))} /> Remove</label></>}>
+                <div className="row">
+                  <Field label="Adapter type" help={running ? "Power off the VM to change the adapter type" : "The guest sees a new network card"}>
+                    <select value={e.model} disabled={running} onChange={(ev) => set({ model: ev.target.value })}>
+                      {Array.from(new Set([...(hv.nic_models ?? []), n.model])).map((m: string) => <option key={m} value={m}>{m}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="MAC address"><input type="text" value={n.mac} readOnly className="mono" /></Field>
+                </div>
+              </EsRow>
+            );
+          })}
+          {addNics.map((n, i) => (
+            <EsRow key={`nn${i}`} id={`nn:${i}`} open={isOpen(`nn:${i}`)} onToggle={tgl} label="New Network" icon="nic" isNew
+              main={<select value={`${n.type}:${n.source}`} style={sel} onChange={(ev) => { const [t, ...s] = ev.target.value.split(":"); setAddNics(addNics.map((x, j) => j === i ? { ...x, type: t, source: s.join(":") } : x)); }}>
+                {vnets.map((v: any) => <option key={v.name} value={`network:${v.name}`}>{v.name} (virtual network)</option>)}
+                {bridges.map((b: any) => <option key={b.name} value={`bridge:${b.name}`}>{b.name} (bridge)</option>)}
+              </select>}
+              right={<Btn icon="trash" kind="danger" onClick={() => setAddNics(addNics.filter((_, j) => j !== i))} />}>
+              <Field label="Adapter type"><select value={n.model} onChange={(ev) => setAddNics(addNics.map((x, j) => j === i ? { ...x, model: ev.target.value } : x))}>{hv.nic_models.map((m: string) => <option key={m}>{m}</option>)}</select></Field>
+            </EsRow>
+          ))}
+
+          <EsRow id="cd" open={isOpen("cd")} onToggle={tgl} label="CD/DVD drive 1" icon="iso"
+            main={<select value={cdrom} style={sel} onChange={(e) => setCdrom(e.target.value)} disabled={vm.hardware.cdroms.length === 0}>
+              <option value="">Empty (eject)</option>
+              <optgroup label="Datastore ISO File">
+                {isos.map((x: any) => <option key={x.name} value={x.name}>{x.name}</option>)}
+              </optgroup>
+              {(devs.data?.optical ?? []).length > 0 && <optgroup label="Host CD/DVD drive">
+                {devs.data.optical.map((d: any) => { const other = d.used_by.filter((n: string) => n !== vm.name);
+                  return <option key={d.id} value={d.id} disabled={other.length > 0 && cdrom !== d.id}>
+                    /dev/{d.name} {[d.vendor, d.model].filter(Boolean).join(" ")}{d.media ? "" : " (no disc)"}{other.length ? ` — used by ${other.join(", ")}` : ""}</option>; })}
+              </optgroup>}
+            </select>}
+            right={<label className="check"><input type="checkbox" checked={!!cdrom} disabled={vm.hardware.cdroms.length === 0 || (!cdrom && isos.length === 0)}
+              onChange={(e) => setCdrom(e.target.checked ? (isos[0]?.name ?? "") : "")} /> Connected</label>}>
+            <div className="small muted">{cdrom.startsWith("host:") ? "Physical drive of the host: the VM reads the disc that is in it; change discs on the host." : "Pick an ISO file from the ISO library, or a CD/DVD drive of the host. Empty ejects the disc."}</div>
+          </EsRow>
+
+          <EsRow id="video" open={isOpen("video")} onToggle={tgl} label="Video card" icon="monitor"
+            main={<select value={video} style={sel} onChange={(e) => setVideo(e.target.value)}>{(hv.video_models ?? ["virtio", "vga", "bochs"]).map((m: string) => <option key={m} value={m}>{m === "virtio" ? "VirtIO GPU" : m === "vga" ? "Standard VGA" : "Bochs display"}</option>)}</select>}>
             <div className="row">
-              <Field label="CPU shares" help="Relative priority when the host CPU is contended">
-                <select value={[500, 1000, 2000].map((x) => x * vcpus).includes(shares) ? String(shares) : "custom"}
-                  onChange={(e) => e.target.value !== "custom" && setShares(Number(e.target.value))}>
-                  <option value={500 * vcpus}>Low ({500 * vcpus})</option>
-                  <option value={1000 * vcpus}>Normal ({1000 * vcpus})</option>
-                  <option value={2000 * vcpus}>High ({2000 * vcpus})</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </Field>
-              <Field label="Shares value"><input type="number" min={2} max={262144} value={shares} onChange={(e) => setShares(Number(e.target.value))} /></Field>
-            </div>
-            <Field label="CPU limit" help={`0 = unlimited. Host CPU: ${hv.host_mhz || "?"} MHz per thread, VM maximum ${(hv.host_mhz || 0) * vcpus} MHz.`}>
-              <div className="unit-input"><input type="number" min={0} step={100} value={limitMhz} onChange={(e) => setLimitMhz(Number(e.target.value))} /><span>MHz</span></div>
-            </Field>
-            <label className="check"><input type="checkbox" checked={memHot} onChange={(e) => setMemHot(e.target.checked)} /> Enable memory hot add <span className="small muted">(add memory while the VM runs, up to the host RAM; Linux and Windows Server guests; takes effect at the next power on)</span></label>
-            <label className="check"><input type="checkbox" checked={memLock} onChange={(e) => setMemLock(e.target.checked)} /> Reserve all guest memory (locked in host RAM, never swapped) <span className="small muted">— at the next power on</span></label>
-          </div>
-        </Panel>
-        <Panel title="Video card">
-          <div className="form">
-            <div className="row">
-              <Field label="Model" help="virtio: best for Linux / guest tools; VGA / Bochs: widest compatibility">
-                <select value={video} onChange={(e) => setVideo(e.target.value)}>{(hv.video_models ?? ["virtio", "vga", "bochs"]).map((m: string) => <option key={m} value={m}>{m === "virtio" ? "VirtIO GPU" : m === "vga" ? "Standard VGA" : "Bochs display"}</option>)}</select>
-              </Field>
-              <Field label="Video memory"><div className="unit-input"><input type="number" min={4} max={256} disabled={video === "virtio"} value={vram} onChange={(e) => setVram(Number(e.target.value))} /><span>MiB</span></div></Field>
+              <Field label="Video memory" help="virtio: best for Linux / guest tools; VGA / Bochs: widest compatibility"><div className="unit-input"><input type="number" min={4} max={256} disabled={video === "virtio"} value={vram} onChange={(e) => setVram(Number(e.target.value))} /><span>MiB</span></div></Field>
             </div>
             {running && <div className="small muted">Video changes apply at the next power on.</div>}
-          </div>
-        </Panel>
-        <Panel title="Sound card">
-          <div className="form">
-            <label className="check"><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Intel HD Audio sound card
-              <span className="small muted">(the web console plays the VM's sound in your browser: Sound button in the console bar)</span></label>
-            <div className="small muted">Windows and Linux have the driver built in. Nothing is played on the host itself.{running && " The change takes effect at the next power on."}</div>
-          </div>
-        </Panel>
-        <Panel title="USB controller">
-          <div className="form">
-            <Field label="Controller">
-              <select value={usbKind} onChange={(e) => setUsbKind(e.target.value)}>
-                <option value="usb3">USB 3.1 (xHCI)</option>
-                <option value="usb2">USB 2.0 (EHCI)</option>
-                <option value="none">None</option>
-              </select>
-            </Field>
+          </EsRow>
+
+          <EsRow id="sound" open={isOpen("sound")} onToggle={tgl} label="Sound card" icon="sound"
+            main={<label className="check"><input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Intel HD Audio</label>}>
+            <div className="small muted">The web console plays the VM's sound in your browser (Sound button in the console bar). Windows and Linux have the driver built in. Nothing is played on the host itself.{running && " The change takes effect at the next power on."}</div>
+          </EsRow>
+
+          <EsRow id="usbc" open={isOpen("usbc")} onToggle={tgl} label="USB controller" icon="plus"
+            main={<select value={usbKind} style={sel} onChange={(e) => setUsbKind(e.target.value)}>
+              <option value="usb3">USB 3.1 (xHCI)</option><option value="usb2">USB 2.0 (EHCI)</option><option value="none">None</option></select>}>
             <div className="small muted">USB 3.1 suits current guests; USB 2.0 is for old guests without an xHCI driver. Without a USB controller the console mouse is a PS/2 mouse (relative pointer) and USB devices cannot be passed through.{running && " The change takes effect at the next power on."}</div>
-          </div>
-        </Panel>
-        <Panel title="Passthrough devices (GPU, PCI, USB)">
-          <div className="form">
-            {(devs.data && !devs.data.iommu) && <div className="small muted">IOMMU (VT-d / AMD-Vi) is not active: GPU and PCI passthrough are unavailable. USB devices can still be attached.</div>}
-            {(vm.hostdevs ?? []).map((h: any) => (
-              <div key={h.id} className="row">
-                <span className="badge">{h.gpu ? "GPU" : h.type.toUpperCase()}</span>
-                <span style={{ flex: 1 }}>{h.name ?? pciName(h.address) ?? ""} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
-                {h.type === "pci" && (h.gpu || h.rom) && !rmDevs.includes(h.id) && romPicker(romOf(h), h.ids, (r) => setRomEdits({ ...romEdits, [h.address]: r }))}
-                <label className="check" title={running && h.type === "pci" ? "Power off the VM to remove a PCI device" : undefined}>
-                  <input type="checkbox" disabled={running && h.type === "pci"} checked={rmDevs.includes(h.id)} onChange={(e) => setRmDevs(e.target.checked ? [...rmDevs, h.id] : rmDevs.filter((x) => x !== h.id))} /> Remove</label>
-              </div>
-            ))}
-            {addDevs.map((h, i) => (
-              <div key={i} className="row"><span className="badge blue">new {h.gpu ? "GPU" : h.type.toUpperCase()}</span>
-                <span style={{ flex: 1 }}>{h.label} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>
-                {h.gpu && romPicker(h.rom ?? "", h.ids, (r) => setAddDevs(addDevs.map((x, j) => j === i ? { ...x, rom: r } : x)))}
-                <Btn icon="trash" kind="danger" onClick={() => setAddDevs(addDevs.filter((_, j) => j !== i))} /></div>
-            ))}
-            <div className="row" style={{ flexWrap: "wrap" }}>
-              <select value="" disabled={running || !devs.data?.iommu} style={{ flex: "1 1 220px" }} title={running ? "Power off the VM to add a GPU" : undefined}
-                onChange={(e) => { const g = pciList.find((d: any) => d.address === e.target.value); if (g) addPci([g, ...groupPeers(g)], true); }}>
-                <option value="">{running ? "Add graphics card (power off first)…" : "Add graphics card (GPU)…"}</option>
-                {pciList.filter((d: any) => d.gpu).map((d: any) => { const why = pciProblem(d) ?? groupPeers(d).map(pciProblem).find(Boolean);
-                  return <option key={d.id} value={d.address} disabled={!!why}>{d.vendor} {d.product} ({d.address}){groupPeers(d).length ? ` + ${groupPeers(d).length} function(s)` : ""}{why ? ` — ${why}` : ""}</option>; })}
-              </select>
-              <select value="" disabled={running || !devs.data?.iommu} style={{ flex: "1 1 220px" }} title={running ? "Power off the VM to add a PCI device" : undefined}
-                onChange={(e) => { const d = pciList.find((x: any) => x.address === e.target.value); if (d) addPci([d, ...groupPeers(d)], false); }}>
-                <option value="">{running ? "Add PCI device (power off first)…" : "Add PCI device…"}</option>
-                {pciList.filter((d: any) => !d.gpu).map((d: any) => { const why = pciProblem(d);
-                  return <option key={d.id} value={d.address} disabled={!!why}>{d.address} {d.vendor} {d.product}{why ? ` — ${why}` : ""}</option>; })}
-              </select>
-              <select value="" style={{ flex: "1 1 220px" }} onChange={(e) => {
+          </EsRow>
+
+          {(vm.hostdevs ?? []).map((h: any) => {
+            const rm = rmDevs.includes(h.id);
+            return (
+              <EsRow key={h.id} id={`hd:${h.id}`} open={isOpen(`hd:${h.id}`)} onToggle={tgl} label={h.gpu ? "GPU" : h.type === "pci" ? "PCI device" : "USB device"} icon="cpu" removed={rm}
+                main={<span>{h.name ?? pciName(h.address) ?? ""} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>}
+                right={<label className="check" title={running && h.type === "pci" ? "Power off the VM to remove a PCI device" : undefined}>
+                  <input type="checkbox" disabled={running && h.type === "pci"} checked={rm} onChange={(e) => setRmDevs(e.target.checked ? [...rmDevs, h.id] : rmDevs.filter((x) => x !== h.id))} /> Remove</label>}>
+                {h.type === "pci" && (h.gpu || h.rom) && !rm ? <Field label="Video BIOS (VBIOS)">{romPicker(romOf(h), h.ids, (r) => setRomEdits({ ...romEdits, [h.address]: r }))}</Field> : <div className="small muted">Used exclusively by this VM and detached from the host while the VM runs.</div>}
+              </EsRow>
+            );
+          })}
+          {addDevs.map((h, i) => (
+            <EsRow key={`ad${i}`} id={`ad:${i}`} open={isOpen(`ad:${i}`)} onToggle={tgl} label={`New ${h.gpu ? "GPU" : h.type === "pci" ? "PCI device" : "USB device"}`} icon="cpu" isNew
+              main={<span>{h.label} <span className="mono small muted">{h.type === "pci" ? h.address : `${h.vendor}:${h.product}`}</span></span>}
+              right={<Btn icon="trash" kind="danger" onClick={() => setAddDevs(addDevs.filter((_, j) => j !== i))} />}>
+              {h.gpu ? <Field label="Video BIOS (VBIOS)">{romPicker(h.rom ?? "", h.ids, (r) => setAddDevs(addDevs.map((x, j) => j === i ? { ...x, rom: r } : x)))}</Field> : <div className="small muted">Used exclusively by this VM.</div>}
+            </EsRow>
+          ))}
+          {pick && <EsRow id="pick" open onToggle={() => setPick("")} label={newDevTitle} icon="cpu" isNew
+            main={pick === "usb" ? (
+              <select value="" style={sel} onChange={(e) => {
                 const d = (devs.data?.usb ?? []).find((x: any) => x.id === e.target.value);
-                if (d) setAddDevs([...addDevs, { type: "usb", vendor: d.vendor, product: d.product, label: `${d.vendor_name} ${d.product_name}`.trim() }]);
+                if (d) { setAddDevs([...addDevs, { type: "usb", vendor: d.vendor, product: d.product, label: `${d.vendor_name} ${d.product_name}`.trim() }]); setPick(""); }
               }}>
-                <option value="">Add USB device…</option>
+                <option value="">Select a USB device…</option>
                 {(devs.data?.usb ?? []).filter((d: any, i: number, all: any[]) => all.findIndex((x: any) => x.id === d.id) === i).map((d: any) => {
                   const taken = (vm.hostdevs ?? []).some((h: any) => h.id === d.id) || addDevs.some((x) => x.vendor === d.vendor && x.product === d.product);
                   const other = d.used_by.filter((n: string) => n !== vm.name);
                   return <option key={d.id} value={d.id} disabled={taken || other.length > 0}>{d.vendor_name} {d.product_name} ({d.vendor}:{d.product}){d.duplicates ? ` — ${d.duplicates + 1} identical devices, the first one is used` : ""}{other.length ? ` — used by ${other.join(", ")}` : ""}</option>;
                 })}
               </select>
+            ) : pick === "gpu" ? (
+              <select value="" style={sel} onChange={(e) => { const g = pciList.find((d: any) => d.address === e.target.value); if (g) { addPci([g, ...groupPeers(g)], true); setPick(""); } }}>
+                <option value="">Select a graphics card…</option>
+                {pciList.filter((d: any) => d.gpu).map((d: any) => { const why = pciProblem(d) ?? groupPeers(d).map(pciProblem).find(Boolean);
+                  return <option key={d.id} value={d.address} disabled={!!why}>{d.vendor} {d.product} ({d.address}){groupPeers(d).length ? ` + ${groupPeers(d).length} function(s)` : ""}{why ? ` — ${why}` : ""}</option>; })}
+              </select>
+            ) : (
+              <select value="" style={sel} onChange={(e) => { const d = pciList.find((x: any) => x.address === e.target.value); if (d) { addPci([d, ...groupPeers(d)], false); setPick(""); } }}>
+                <option value="">Select a PCI device…</option>
+                {pciList.filter((d: any) => !d.gpu).map((d: any) => { const why = pciProblem(d);
+                  return <option key={d.id} value={d.address} disabled={!!why}>{d.address} {d.vendor} {d.product}{why ? ` — ${why}` : ""}</option>; })}
+              </select>
+            )}
+            right={<Btn onClick={() => setPick("")}>Cancel</Btn>}>
+            <div className="small muted">A passed-through device is used exclusively by this VM and is detached from the host while the VM runs. GPU and PCI devices: while the VM is powered off; USB devices also live. Devices the host needs (management NIC, boot disk controller, primary display) are blocked.{devs.data && !devs.data.iommu ? " IOMMU (VT-d / AMD-Vi) is not active: GPU and PCI passthrough are unavailable." : ""}</div>
+          </EsRow>}
+
+          {serials.map((sp: any) => (
+            <EsRow key={sp.port} id={`sp:${sp.port}`} open={false} onToggle={tgl} label={`Serial port ${sp.port + 1}`} icon="console" plain removed={rmSer.includes(sp.port)}
+              main={<span className={sp.console ? "" : "mono small"}>{sp.console ? "Console (text console of the VM)" : sp.type === "file" ? `file: ${sp.path}` : sp.type === "tcp" ? `network: ${sp.protocol}://${sp.host}:${sp.service}` : sp.type}</span>}
+              right={(sp.type === "file" || sp.type === "tcp") ? <label className="check"><input type="checkbox" checked={rmSer.includes(sp.port)} disabled={running}
+                onChange={(e) => setRmSer(e.target.checked ? [...rmSer, sp.port] : rmSer.filter((x) => x !== sp.port))} /> Remove</label> : undefined} />
+          ))}
+          {addSer.map((x, i) => (
+            <EsRow key={`ns${i}`} id={`ns:${i}`} open onToggle={tgl} label="New Serial port" icon="console" isNew
+              main={<select value={x.type} style={sel} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, type: e.target.value as any } : y))}>
+                <option value="file">Use file</option><option value="network">Use network</option></select>}
+              right={<Btn icon="trash" kind="danger" onClick={() => setAddSer(addSer.filter((_, j) => j !== i))} />}>
+              <div className="row">
+                {x.type === "file" ? <>
+                  <Field label="Datastore"><select value={x.datastore} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, datastore: e.target.value } : y))}>
+                    {dsList.filter((p: any) => !p.type || p.type === "dir" || p.type === "netfs").map((p: any) => <option key={p.name}>{p.name}</option>)}</select></Field>
+                  <Field label="File name"><input type="text" value={x.file} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, file: e.target.value } : y))} /></Field>
+                </> : <>
+                  <Field label="Protocol"><select value={x.protocol} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, protocol: e.target.value } : y))}><option value="telnet">telnet</option><option value="raw">raw TCP</option></select></Field>
+                  <Field label="Concentrator host"><input type="text" value={x.host} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, host: e.target.value } : y))} /></Field>
+                  <Field label="Port"><input type="number" value={x.port} min={1} max={65535} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, port: Number(e.target.value) } : y))} /></Field>
+                </>}
+              </div>
+              <div className="small muted" style={{ marginTop: 6 }}><b>Use file</b> writes the guest's COM port output to a file on a directory or NFS datastore. <b>Use network</b> connects the COM port to a serial concentrator or terminal server (the VM is the client and reconnects every 10 s).</div>
+            </EsRow>
+          ))}
+        </div>}
+
+        {tab === "opts" && <div className="hwl">
+          <EsRow id="o-gen" open={isOpen("o-gen")} onToggle={tgl} label="General Options" icon="vm" wide
+            main={<span className="muted">{vm.name}</span>}>
+            <div className="form">
+              <NameField label="VM Name" kind="vmname" value={name} onChange={setName} disabled={running || vm.snapshots.length > 0}
+                help={running ? "Power off the VM to rename it." : vm.snapshots.length ? "VMs with snapshots cannot be renamed." : undefined} />
+              <Field label="Guest OS" help="Changing the family switches device models for new disks and adapters; existing devices are kept.">
+                <select value={(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? osVariant : "__custom"}
+                  onChange={(e) => {
+                    if (e.target.value === "__custom") return;
+                    const c = (hv.os_catalog ?? []).find((x: any) => x.label === e.target.value);
+                    if (c) { setOsVariant(c.label); setOsType(c.family); }
+                  }}>
+                  {Object.entries(hv.os_types).map(([fam, famLabel]) => (
+                    <optgroup key={fam} label={String(famLabel)}>
+                      {(hv.os_catalog ?? []).filter((c: any) => c.family === fam).map((c: any) => <option key={c.id} value={c.label}>{c.label}</option>)}
+                    </optgroup>
+                  ))}
+                  <option value="__custom">{osVariant && !(hv.os_catalog ?? []).some((c: any) => c.label === osVariant) ? `Other: ${osVariant}` : "Other (custom)"}</option>
+                </select>
+              </Field>
+              <Field label="Notes"><textarea value={desc} onChange={(e) => setDesc(e.target.value)} style={{ fontFamily: "var(--sans)" }} /></Field>
             </div>
-            {hasGpu && <>
+          </EsRow>
+
+          <EsRow id="o-boot" open={isOpen("o-boot")} onToggle={tgl} label="Boot Options" icon="power" wide
+            main={<span className="muted">{vm.hardware.firmware.toUpperCase()}{vm.hardware.secure_boot ? " + Secure Boot" : ""} · {boot.join(" → ")}</span>}>
+            <div className="form">
+              <div className="kv small"><div>Firmware</div><div>{vm.hardware.firmware.toUpperCase()}{vm.hardware.secure_boot ? " + Secure Boot" : ""} <span className="muted">(fixed at creation)</span></div></div>
+              <Field label="Boot order">
+                <ul className="list-reset order-list">{boot.map((b, i) => <li key={b}><span className="badge">{i + 1}</span>{b}<span style={{ flex: 1 }} /><Btn size="sm" disabled={i === 0} onClick={() => mv(i, -1)}>▲</Btn><Btn size="sm" disabled={i === boot.length - 1} onClick={() => mv(i, 1)}>▼</Btn></li>)}</ul>
+              </Field>
+            </div>
+          </EsRow>
+
+          {!vm.template && <EsRow id="o-auto" open={isOpen("o-auto")} onToggle={tgl} label="Autostart" icon="clock" wide
+            main={<span className="muted">{aus.enabled ? "Power on with the host" : "Disabled"}</span>}>
+            <div className="form">
+              <label className="check"><input type="checkbox" checked={aus.enabled} onChange={(e) => setAus({ ...aus, enabled: e.target.checked })} /> Power on this VM with the host</label>
+              <div className="row">
+                <Field label="Start order" help="0 = any order (after ordered VMs)"><input type="number" min={0} max={999} value={aus.order} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, order: Number(e.target.value) })} /></Field>
+                <Field label="Start delay" help="-1 = host default"><div className="unit-input"><input type="number" min={-1} max={3600} value={aus.start_delay} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, start_delay: Number(e.target.value) })} /><span>s</span></div></Field>
+              </div>
+              <div className="row">
+                <Field label="Stop action">
+                  <select value={aus.stop_action} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, stop_action: e.target.value })}>
+                    <option value="">Host default</option><option value="shutdown">Shut down guest</option><option value="poweroff">Power off</option><option value="suspend">Suspend</option>
+                  </select>
+                </Field>
+                <Field label="Stop delay" help="-1 = host default"><div className="unit-input"><input type="number" min={-1} max={3600} value={aus.stop_delay} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, stop_delay: Number(e.target.value) })} /><span>s</span></div></Field>
+              </div>
+              <label className="check"><input type="checkbox" checked={aus.wait_heartbeat} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, wait_heartbeat: e.target.checked })} /> Continue with the next VM as soon as the guest agent is running</label>
+            </div>
+          </EsRow>}
+
+          {hasGpu && <EsRow id="o-adv" open={isOpen("o-adv")} onToggle={tgl} label="Advanced (GPU passthrough)" icon="cpu" wide
+            main={<span className="muted">{hideHv ? "Hypervisor hidden from the guest" : ""}</span>}>
+            <div className="form">
               <label className="check"><input type="checkbox" checked={hideHv} onChange={(e) => setHideHv(e.target.checked)} /> Hide the hypervisor from the guest <span className="small muted">(older NVIDIA GeForce drivers stop with code 43 in a VM; at the next power on)</span></label>
               {romInfo && <div className="alert info"><Icon name="info" /><div>VBIOS uploaded — {romInfo}</div></div>}
               <div className="small muted">VBIOS: if the guest shows no picture or the driver fails with the card's own ROM, upload a ROM dumped from the same card model (e.g. from TechPowerUp or with GPU-Z / nvflash); a header in front of the ROM is removed automatically. Applies at the next power on.</div>
               <div className="small muted">GPU passthrough: the card and its other functions (HDMI audio, USB-C) go to this VM together. UEFI firmware is recommended. The guest shows its desktop on the monitor connected to the card; the virtual display stays for the console. Install the GPU driver in the guest.</div>
-            </>}
-            <div className="small muted">A passed-through device is used exclusively by this VM and is detached from the host while the VM runs. GPU and PCI devices: while the VM is powered off; USB devices also live. Devices the host needs (management NIC, boot disk controller, primary display) are blocked.</div>
-          </div>
-        </Panel>
-        <Panel title="Serial ports">
-          <div className="form">
-            {serials.map((sp: any) => (
-              <div key={sp.port} className="row">
-                <span className="badge">COM{sp.port + 1}</span>
-                <span style={{ flex: 1 }} className={sp.console ? "" : "mono small"}>{sp.console ? "Console (text console of the VM)" : sp.type === "file" ? sp.path : sp.type === "tcp" ? `network: ${sp.protocol}://${sp.host}:${sp.service}` : sp.type}</span>
-                {(sp.type === "file" || sp.type === "tcp") && <label className="check"><input type="checkbox" checked={rmSer.includes(sp.port)} disabled={running}
-                  onChange={(e) => setRmSer(e.target.checked ? [...rmSer, sp.port] : rmSer.filter((x) => x !== sp.port))} /> Remove</label>}
-              </div>
-            ))}
-            {addSer.map((x, i) => (
-              <div key={i} className="row">
-                <span className="badge blue">new</span>
-                <select value={x.type} style={{ width: 110 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, type: e.target.value as any } : y))}>
-                  <option value="file">Use file</option><option value="network">Use network</option>
-                </select>
-                {x.type === "file" ? <>
-                  <select value={x.datastore} style={{ width: 150 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, datastore: e.target.value } : y))}>
-                    {dsList.filter((p: any) => !p.type || p.type === "dir" || p.type === "netfs").map((p: any) => <option key={p.name}>{p.name}</option>)}
-                  </select>
-                  <input type="text" value={x.file} style={{ flex: 1 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, file: e.target.value } : y))} />
-                </> : <>
-                  <select value={x.protocol} style={{ width: 90 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, protocol: e.target.value } : y))}>
-                    <option value="telnet">telnet</option><option value="raw">raw TCP</option>
-                  </select>
-                  <input type="text" value={x.host} placeholder="concentrator host" style={{ flex: 1 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, host: e.target.value } : y))} />
-                  <input type="number" value={x.port} min={1} max={65535} style={{ width: 90 }} onChange={(e) => setAddSer(addSer.map((y, j) => j === i ? { ...y, port: Number(e.target.value) } : y))} />
-                </>}
-                <Btn icon="trash" kind="danger" onClick={() => setAddSer(addSer.filter((_, j) => j !== i))} />
-              </div>
-            ))}
-            <div><Btn icon="plus" kind="outline" size="sm" disabled={running || serials.length + addSer.length >= 4 || dsList.length === 0}
-              onClick={() => setAddSer([...addSer, { type: "file", datastore: dsList.find((p: any) => !p.type || p.type === "dir" || p.type === "netfs")?.name ?? dsList[0].name, file: `${vm.name}-com${serials.length + addSer.length + 1}.log`, host: "", port: 7001, protocol: "telnet" }])}>Add serial port</Btn></div>
-            <div className="small muted"><b>Use file</b> writes the guest's COM port output to a file on a directory or NFS datastore (download it from the datastore browser). <b>Use network</b> connects the COM port to a serial concentrator or terminal server (telnet or raw TCP, the VM is the client and reconnects every 10 s). {running ? "Power off the VM to add or remove serial ports." : ""}</div>
-          </div>
-        </Panel>
-        {!vm.template && <Panel title="VM options — autostart">
-          <div className="form">
-            <label className="check"><input type="checkbox" checked={aus.enabled} onChange={(e) => setAus({ ...aus, enabled: e.target.checked })} /> Power on this VM with the host</label>
-            <div className="row">
-              <Field label="Start order" help="0 = any order (after ordered VMs)"><input type="number" min={0} max={999} value={aus.order} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, order: Number(e.target.value) })} /></Field>
-              <Field label="Start delay" help="-1 = host default"><div className="unit-input"><input type="number" min={-1} max={3600} value={aus.start_delay} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, start_delay: Number(e.target.value) })} /><span>s</span></div></Field>
             </div>
-            <div className="row">
-              <Field label="Stop action">
-                <select value={aus.stop_action} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, stop_action: e.target.value })}>
-                  <option value="">Host default</option><option value="shutdown">Shut down guest</option><option value="poweroff">Power off</option><option value="suspend">Suspend</option>
-                </select>
-              </Field>
-              <Field label="Stop delay" help="-1 = host default"><div className="unit-input"><input type="number" min={-1} max={3600} value={aus.stop_delay} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, stop_delay: Number(e.target.value) })} /><span>s</span></div></Field>
-            </div>
-            <label className="check"><input type="checkbox" checked={aus.wait_heartbeat} disabled={!aus.enabled} onChange={(e) => setAus({ ...aus, wait_heartbeat: e.target.checked })} /> Continue with the next VM as soon as the guest agent is running</label>
-          </div>
-        </Panel>}
+          </EsRow>}
+        </div>}
       </div>
     </Modal>
+  );
+}
+
+/** One row of the vSphere-style Edit Settings list: chevron, label, the main control and a right-hand column. */
+function EsRow({ id, open, onToggle, label, icon, main, right, children, removed, isNew, plain, wide }: {
+  id: string; open: boolean; onToggle: (id: string) => void; label: string; icon?: string; main?: ReactNode; right?: ReactNode;
+  children?: ReactNode; removed?: boolean; isNew?: boolean; plain?: boolean; wide?: boolean;
+}) {
+  const expandable = !!children && !plain;
+  return (
+    <div className={`hwr${removed ? " removed" : ""}${isNew ? " new" : ""}${open && expandable ? " open" : ""}${wide ? " wide" : ""}`}>
+      <div className="hwr-h">
+        <button type="button" className="hwr-chev" disabled={!expandable} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${label}`} onClick={() => onToggle(id)}>
+          {expandable && <Icon name={open ? "down" : "right"} size={12} />}
+        </button>
+        <span className="hwr-label" onClick={() => expandable && onToggle(id)}>{icon && <Icon name={icon} size={14} />}{label}{isNew && <span className="badge blue">new</span>}</span>
+        <div className="hwr-main">{main}</div>
+        <div className="hwr-right">{right}</div>
+      </div>
+      {open && expandable && <div className="hwr-body">{children}</div>}
+    </div>
   );
 }
 

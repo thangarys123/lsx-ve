@@ -12,7 +12,9 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [1.2.3] - 2026-12-01
 
-Update for installed hosts (the installation ISO stays 1.2.1).
+Update for installed hosts (the installation ISO stays 1.2.1). Published without Rocky Linux package
+updates: hosts still on 1.2.2 install updates with the 1.2.2 code, which would stop at the same package;
+the package updates come with the next release.
 
 ### Fixed
 - Manage > Update failed with "the Rocky Linux repositories did not provide: sqlite-libs 0:3.34.1-11.el9_8 <

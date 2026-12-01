@@ -361,6 +361,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-badge.new { background: #2b7de9; }
 .wu-badge.err { background: var(--err); }
 .wu-badge.off { background: #5b6678; }
+.wu-badge.fail { background: #e81123; }
+.wu-badge.fail svg { width: 60%; height: 60%; }
 .wu-badge.warn { background: #f0a020; color: #1d1300; }
 .wu-state { flex: 1; min-width: 0; }
 .wu-state h2 { font-size: clamp(17px, 0.9rem + 0.9cqi, 30px); line-height: 1.2; font-weight: 600; color: var(--text); margin: 0; overflow-wrap: anywhere; }

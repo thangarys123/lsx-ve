@@ -263,6 +263,13 @@ def status() -> dict:
           "changes": [], "current_notes": None}
     # a restart is pending when the last install asked for one and the host has not booted since;
     # LSX-VE never restarts the host itself, the administrator does (Manage > Update > Restart now)
+    # the newest install attempt failed (one task writes all its entries with one time): Manage > Update shows
+    # the red exclamation badge until an install succeeds
+    h = history()
+    newest = [e for e in h if e.get("time") == h[0].get("time")] if h else []
+    bad = [e for e in newest if e.get("ok") is False]
+    st["last_failed"] = {"time": bad[0].get("time"), "error": bad[0].get("error") or "",
+                         "title": bad[0].get("title") or ""} if bad else None
     li = st["last_install"] or {}
     if li.get("reboot_required") and isinstance(li.get("installed"), (int, float)):
         from . import hardware

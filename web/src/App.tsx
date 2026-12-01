@@ -310,6 +310,7 @@ export interface UpdateStatus {
                   pending: { name: string; arch: string; evr: string; installed: string }[] };
   last_install?: { version: string; build: string; previous: string; previous_build: string; installed: number;
                   reboot_required?: boolean; reboot_reasons?: string[] } | null;
+  last_failed?: { time: number; error: string; title: string } | null;
 }
 function useUpdateStatus(allowed: boolean): UpdateStatus | null {
   const [st, setSt] = useState<UpdateStatus | null>(null);

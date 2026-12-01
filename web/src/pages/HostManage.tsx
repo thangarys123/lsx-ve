@@ -40,7 +40,7 @@ export function HostManage() {
    against the releases branch of the GitHub repository (every day at 17:00, or "Check for updates"),
    and "Download and install": a host task that downloads the update package, verifies it and lets
    lsxve-agent install it. The management services restart afterwards; VMs and containers keep running. */
-type Badge = "ok" | "new" | "off" | "err" | "warn";
+type Badge = "ok" | "new" | "off" | "err" | "warn" | "fail";
 function SyncGlyph({ badge, spinning }: { badge?: Badge; spinning?: boolean }) {
   return (
     <div className={cls("wu-glyph", spinning && "spin")}>
@@ -59,7 +59,10 @@ function SyncGlyph({ badge, spinning }: { badge?: Badge; spinning?: boolean }) {
           <path d="M11.49 41.19 L12.55 51.45 L21.75 42.25 Z" fill="url(#wuGrad)" stroke="url(#wuGrad)" strokeWidth="1.5" strokeLinejoin="round" />
         </g>
       </svg>
-      {badge && !spinning && (
+      {badge === "fail" && !spinning && (
+        <span className="wu-badge fail"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6.6" y="2.2" width="2.8" height="7.6" rx="1.2" fill="currentColor" /><circle cx="8" cy="12.9" r="1.6" fill="currentColor" /></svg></span>
+      )}
+      {badge && badge !== "fail" && !spinning && (
         <span className={cls("wu-badge", badge)}>
           <Icon name={badge === "ok" ? "check" : badge === "new" ? "down" : badge === "err" ? "error" : badge === "warn" ? "warn" : "info"} size={14} />
         </span>
@@ -183,6 +186,12 @@ function UpdateTab() {
     else if (data.error) { badge = "err"; title = "The last update check failed"; sub = `${last} — ${data.error}`; }
     else if (data.checked) { badge = "ok"; title = "You're up to date"; sub = last + next; }
     else { badge = "off"; title = "Not checked for updates yet"; sub = `Next check ${data.next_check ? ts(data.next_check) : "today at 17:00"}`; }
+  }
+  // like Windows Update: a failed install turns the badge into a red exclamation mark until an install succeeds
+  if ((failed || data.last_failed) && data.enabled) {
+    badge = "fail"; title = "Updates failed";
+    sub = data.last_failed ? `Failed on ${ts(data.last_failed.time)}${data.last_failed.error ? ` — ${data.last_failed.error}` : ""}` : (task?.message ?? "");
+    if (data.available && data.latest) sub += " · the update is still available, install it again";
   }
   const pending = !!data.reboot_pending && !rebooting;
   if (pending && !installing && restarting === null) {

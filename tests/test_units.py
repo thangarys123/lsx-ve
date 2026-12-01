@@ -1551,6 +1551,18 @@ class HostHygiene(unittest.TestCase):
         self.assertIn("def close(self) -> None:", drv)
 
 
+class UpdateFailedBadge(unittest.TestCase):
+    def test_last_failed(self):
+        from lsxve.host import update
+        cases = [([], None),
+                 ([{"time": 2, "ok": True, "kind": "lsxve"}, {"time": 1, "ok": False, "error": "x"}], None),
+                 ([{"time": 2, "ok": True, "kind": "rpm"}, {"time": 2, "ok": False, "kind": "lsxve", "error": "boom"}], "boom")]
+        for hist, err in cases:
+            with unittest.mock.patch.object(update, "history", return_value=hist):
+                lf = update.status()["last_failed"]
+            self.assertEqual(lf and lf["error"], err)
+
+
 class Limitations13(unittest.TestCase):
     """1.3.0: alarm e-mail, syslog TLS / severity, SNMPv3 + traps, iSCSI CHAP, network serial ports, USB controller
     choice, container disk grow and bind mounts."""

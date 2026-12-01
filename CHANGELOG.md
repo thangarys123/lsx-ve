@@ -10,6 +10,15 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-01
+
+Update for installed hosts (the installation ISO stays 1.2.1).
+
+### Changed
+- Manage > Update: when the last install failed, the sync arrows carry a red badge with an exclamation mark
+  (like Windows Update) and the page says "Updates failed" with the time and the error, until an install
+  succeeds. The update status gives `last_failed` (from the update history).
+
 ## [1.2.3] - 2026-12-01
 
 Update for installed hosts (the installation ISO stays 1.2.1). Published without Rocky Linux package

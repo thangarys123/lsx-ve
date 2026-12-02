@@ -13,6 +13,7 @@ from ..common.db import Database
 from .httpd import HTTPError, Request, Response, Route, json_response
 
 COOKIE = "lsxve_session"
+CONSOLE_USER = "lsxmc"          # the account the LSX-VE Management Console works as (ESXi: vpxuser)
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
@@ -128,6 +129,31 @@ class AuthService:
             self.db.execute("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, th))
         return s, user
 
+    def resolve_bearer(self, token: str, ip: str = "") -> Optional[Tuple[dict, dict]]:
+        """A Management Console token (Authorization: Bearer). It has no CSRF token: a browser never sends it
+        on its own, so cross-site requests cannot use it."""
+        if not token or len(token) > 100:
+            return None
+        th = security.token_digest(token)
+        t = self.db.one("SELECT * FROM api_tokens WHERE token_hash=?", (th,))
+        if not t:
+            return None
+        user = self.db.one("SELECT * FROM users WHERE id=?", (t["user_id"],))
+        if not user or not user["enabled"]:
+            return None
+        now = time.time()
+        if now - (t["last_used"] or 0) > 30:
+            self.db.execute("UPDATE api_tokens SET last_used=?, ip=? WHERE token_hash=?", (now, ip[:64], th))
+        return {"token_hash": th, "csrf": "", "bearer": True, "created": t["created"], "last_seen": now,
+                "ip": ip}, user
+
+    def credentials(self, req: Request, touch: bool = True) -> Optional[Tuple[dict, dict]]:
+        """The session cookie of a browser, or the bearer token of the Management Console."""
+        bearer = bearer_token(req)
+        if bearer:
+            return self.resolve_bearer(bearer, req.client_ip)
+        return self.resolve(req.cookies.get(COOKIE, ""), touch)
+
     def cookie(self, token: str, secure: bool = True) -> str:
         attrs = [f"{COOKIE}={token}", "Path=/", "HttpOnly", "SameSite=Strict"]
         if secure:
@@ -155,16 +181,17 @@ class AuthService:
         if not self.limiter.hit(f"api:{req.client_ip}", self.cfg["api_rate_per_minute"], 60):
             raise HTTPError(429, "Rate limit exceeded", "rate_limited")
         state_changing = req.method not in SAFE_METHODS or route.websocket
-        if state_changing and not self.check_origin(req):
+        # the Origin check protects the cookie; a bearer token is never sent by a browser on its own
+        if state_changing and not bearer_token(req) and not self.check_origin(req):
             raise HTTPError(403, "Cross-origin request rejected", "bad_origin")
         if not route.auth:
             return None
-        res = self.resolve(req.cookies.get(COOKIE, ""))
+        res = self.credentials(req)
         if not res:
             raise HTTPError(401, "Authentication required", "unauthenticated")
         req.session, req.user = res
         req.permissions = self.role_permissions(req.user["role"])
-        if route.csrf and req.method not in SAFE_METHODS:
+        if route.csrf and req.method not in SAFE_METHODS and not req.session.get("bearer"):
             sent = req.headers.get("x-csrf-token", "")
             if not sent or not security.consteq(sent, req.session["csrf"]):
                 raise HTTPError(403, "Missing or invalid CSRF token", "csrf")
@@ -173,6 +200,11 @@ class AuthService:
         if route.perm and not route.perm.startswith("self") and route.perm not in req.permissions:
             raise HTTPError(403, f"Permission '{route.perm}' required", "forbidden")
         return None
+
+
+def bearer_token(req: Request) -> str:
+    h = req.headers.get("authorization", "")
+    return h[7:].strip() if h[:7].lower() == "bearer " else ""
 
 
 def user_public(u: dict, perms: frozenset = frozenset()) -> dict:

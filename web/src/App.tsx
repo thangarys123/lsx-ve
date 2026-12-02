@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { AlarmBadge, MaintenanceBanner, useHostState } from "./pages/HostAdmin";
+import { AlarmBadge, MaintenanceBanner, ManagedBanner, useHostState } from "./pages/HostAdmin";
 import { api, setCsrf, setUnauthorizedHandler } from "./api";
 import { Icon, Logo } from "./icons";
 import { live, useLive, useLiveEvent } from "./live";
@@ -238,6 +238,7 @@ function Shell() {
         onDoubleClick={() => { setNavW(NAV_DEFAULT); save("lsxve.navWidth", NAV_DEFAULT); }} />
       <main className="main">
         <MaintenanceBanner on={maint} />
+        <ManagedBanner />
         <Routes>
           <Route path="/" element={<HostSummary />} />
           <Route path="/host/monitor" element={<HostMonitor />} />

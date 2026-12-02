@@ -8,7 +8,7 @@ import time
 
 from .. import PRODUCT, __build__, __version__
 from ..common import db as dbm, security, validate as v
-from .auth import COOKIE, user_public
+from .auth import CONSOLE_USER, COOKIE, user_public
 from .context import Ctx, handler
 from .httpd import HTTPError, Request, Response, WebSocket, json_response
 
@@ -276,7 +276,6 @@ def register(ctx: Ctx, secure_cookie: bool) -> None:
 
     async def live(req: Request, ws: WebSocket) -> None:
         q = ctx.bus.subscribe()
-        token = req.cookies.get(COOKIE, "")
         await ws.send_json({"type": "hello", "data": {"user": req.user["username"], "version": __version__}})
 
         async def reader():
@@ -293,7 +292,7 @@ def register(ctx: Ctx, secure_cookie: bool) -> None:
                     msg = {"type": "ping", "data": time.time()}
                 if time.monotonic() - last_check > 30:  # re-validate the session periodically
                     last_check = time.monotonic()
-                    res = auth.resolve(token, touch=False)
+                    res = auth.credentials(req, touch=False)
                     if not res:
                         await ws.send_json({"type": "session_expired"})
                         break
@@ -307,3 +306,73 @@ def register(ctx: Ctx, secure_cookie: bool) -> None:
             ctx.bus.unsubscribe(q)
 
     r.add("GET", "/api/v1/ws", live, "self", websocket=True)
+
+    # -- LSX-VE Management Console ----------------------------------------
+    # The console joins with an administrator's credentials once; the host then gives it a token of its own
+    # account (CONSOLE_USER, like vpxuser on ESXi). Only one console manages a host: joining again replaces it.
+    def management_state() -> dict:
+        t = db.one("SELECT * FROM api_tokens ORDER BY created DESC LIMIT 1")
+        if not t:
+            return {"managed": False}
+        return {"managed": True, "console_id": t["console_id"], "console_name": t["console_name"],
+                "console_url": t["console_url"], "since": t["created"], "last_seen": t["last_used"],
+                "address": t["ip"], "user": CONSOLE_USER}
+
+    @handler
+    async def management_get(req: Request) -> Response:
+        return json_response(management_state())
+
+    @handler
+    async def management_join(req: Request) -> Response:
+        b = req.json()
+        cid = v.string(v.require(b, "console_id"), "console_id", 8, 64)
+        if not all(c.isalnum() or c == "-" for c in cid):
+            raise v.ValidationError("console_id", "letters, digits and '-' only")
+        name = v.string(v.require(b, "console_name"), "console_name", 1, 100)
+        url = v.string(b.get("console_url", ""), "console_url", 0, 200)
+        if url and not url.startswith("https://"):
+            raise v.ValidationError("console_url", "must start with https://")
+        before = management_state()
+        token = security.new_token()
+
+        def join():
+            u = db.one("SELECT id FROM users WHERE username=?", (CONSOLE_USER,))
+            if u:
+                uid = u["id"]
+                db.execute("UPDATE users SET role='Administrator', enabled=1, must_change_password=0, full_name=? "
+                           "WHERE id=?", ("LSX-VE Management Console", uid))
+            else:
+                # nobody logs in with it: the password is random and thrown away
+                uid = dbm.create_user(db, CONSOLE_USER, security.hash_password(security.new_token()),
+                                      "Administrator", "LSX-VE Management Console")
+            db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            db.execute("DELETE FROM api_tokens")
+            db.execute("INSERT INTO api_tokens(token_hash, user_id, console_id, console_name, console_url, created, ip)"
+                       " VALUES(?,?,?,?,?,?,?)", (security.token_digest(token), uid, cid, name, url, time.time(),
+                                                  req.client_ip))
+        await ctx.run(join)
+        replaced = before.get("managed") and before.get("console_id") != cid
+        ctx.audit(req, "host.management.join", name, console_id=cid, console_url=url,
+                  replaced=before.get("console_name") if replaced else None)
+        ctx.bus.event("warning" if replaced else "info", "host",
+                      f"This host is now managed by LSX-VE Management Console {name}"
+                      + (f" (it replaces {before.get('console_name')})" if replaced else ""), "host", "", req.username)
+        return json_response({"token": token, "user": CONSOLE_USER, "version": __version__, "build": __build__})
+
+    @handler
+    async def management_leave(req: Request) -> Response:
+        before = management_state()
+        db.execute("DELETE FROM api_tokens")
+        u = db.one("SELECT id FROM users WHERE username=?", (CONSOLE_USER,))
+        if u:
+            db.execute("UPDATE users SET enabled=0 WHERE id=?", (u["id"],))
+            db.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+        if before.get("managed"):
+            ctx.audit(req, "host.management.leave", before.get("console_name", ""))
+            ctx.bus.event("info", "host", f"This host is no longer managed by LSX-VE Management Console "
+                                          f"{before.get('console_name', '')}", "host", "", req.username)
+        return json_response({"managed": False})
+
+    r.add("GET", "/api/v1/host/management", management_get, "host.view")
+    r.add("POST", "/api/v1/host/management", management_join, "security.manage", max_body=4096)
+    r.add("DELETE", "/api/v1/host/management", management_leave, "security.manage")

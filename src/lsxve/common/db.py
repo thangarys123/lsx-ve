@@ -78,6 +78,17 @@ CREATE TABLE IF NOT EXISTS audit (
     details TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+-- bearer tokens of the LSX-VE Management Console that manages this host (like vpxuser on ESXi)
+CREATE TABLE IF NOT EXISTS api_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    console_id TEXT NOT NULL DEFAULT '',
+    console_name TEXT NOT NULL DEFAULT '',
+    console_url TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
+    last_used REAL,
+    ip TEXT NOT NULL DEFAULT ''
+);
 """
 
 PERMISSIONS = {

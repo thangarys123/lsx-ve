@@ -1690,5 +1690,45 @@ class Limitations13(unittest.TestCase):
             self.assertIn(f'"{k}"', srv)
 
 
+class ManagementConsoleToken(unittest.TestCase):
+    """1.3.0: the LSX-VE Management Console works with a bearer token of the account lsxmc."""
+
+    def test_bearer(self):
+        import tempfile
+        from lsxve.api import auth
+        from lsxve.common import db as dbm
+        with tempfile.TemporaryDirectory() as td:
+            db = dbm.Database(Path(td) / "t.db")
+            svc = auth.AuthService(db, {})
+            uid = dbm.create_user(db, auth.CONSOLE_USER, security.hash_password("x" * 20), "Administrator", "MC")
+            tok = security.new_token()
+            db.execute("INSERT INTO api_tokens(token_hash, user_id, created) VALUES(?,?,?)",
+                       (security.token_digest(tok), uid, time.time()))
+            s, u = svc.resolve_bearer(tok, "10.0.0.9")
+            self.assertTrue(s["bearer"])
+            self.assertEqual(s["csrf"], "")
+            self.assertEqual(u["username"], "lsxmc")
+            self.assertIsNone(svc.resolve_bearer(tok + "x"))
+            self.assertIsNone(svc.resolve_bearer(""))
+            self.assertIsNone(svc.resolve_bearer("a" * 200))
+            db.execute("UPDATE users SET enabled=0 WHERE id=?", (uid,))
+            self.assertIsNone(svc.resolve_bearer(tok))          # a disabled account stops the token
+            db.execute("UPDATE users SET enabled=1 WHERE id=?", (uid,))
+            db.execute("DELETE FROM users WHERE id=?", (uid,))
+            self.assertIsNone(db.one("SELECT * FROM api_tokens"))   # tokens go with the account
+            db._conn.close()
+
+    def test_bearer_header(self):
+        from lsxve.api import auth
+
+        class R:
+            def __init__(self, h):
+                self.headers = h
+        self.assertEqual(auth.bearer_token(R({"authorization": "Bearer abc"})), "abc")
+        self.assertEqual(auth.bearer_token(R({"authorization": "bearer  abc "})), "abc")
+        self.assertEqual(auth.bearer_token(R({"authorization": "Basic abc"})), "")
+        self.assertEqual(auth.bearer_token(R({})), "")
+
+
 if __name__ == "__main__":
     unittest.main()

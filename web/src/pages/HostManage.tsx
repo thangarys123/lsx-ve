@@ -6,7 +6,7 @@ import { Icon } from "../icons";
 import { useSession } from "../session";
 import { useLive } from "../live";
 import type { Task } from "../live";
-import { AutostartTab, LockdownPanels, LoggingTab, SupportTab } from "./HostAdmin";
+import { AutostartTab, LockdownPanels, LoggingTab, ManagementPanel, SupportTab } from "./HostAdmin";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
 import { ago, bytes, cls, ts } from "../util";
 import type { UpdateStatus } from "../App";
@@ -572,6 +572,7 @@ function Security() {
       </Panel>
     </div>
     <LockdownPanels />
+    <ManagementPanel />
     </>
   );
 }

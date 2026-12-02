@@ -10,6 +10,27 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
+The host side of the new [LSX-VE Management Console](https://github.com/thangarys123/lsx-ve-management-console)
+(the vCenter Server of LSX-VE).
+
+### Added
+- A host can be managed by an LSX-VE Management Console. "Add host" in the console signs in once with a host
+  administrator's credentials and calls `POST /api/v1/host/management`: the host creates or resets the account
+  `lsxmc` (Administrator, random password nobody knows; like `vpxuser` on ESXi) and returns a 256-bit token. Only
+  the token's SHA-256 is stored (table `api_tokens`). Joining again replaces the previous console.
+- The API accepts that token as `Authorization: Bearer`. A browser never sends it on its own, so bearer requests
+  skip the Origin and CSRF checks that protect the session cookie; disabling or deleting `lsxmc` stops the token.
+- The host client shows "This host is managed by LSX-VE Management Console …" at the top, with a link to the
+  console. Manage > Security & SSH > LSX-MC Management Console shows the console, since when and the last
+  contact, and can disconnect it (`DELETE /api/v1/host/management`: the token is revoked and `lsxmc` disabled).
+
+### Verified
+- Unit tests (bearer token resolution, disabled account, cascade delete, header parsing), a dev-mode probe
+  (join 200, bearer GET 200, bearer POST without Origin accepted, wrong token 401, after disconnect 401, cookie
+  POST without CSRF still 403), TypeScript check. Not yet tested against a real installed host.
+
 ## [1.2.7] - 2026-12-01
 
 Update **1.2.7** for installed hosts (the installation ISO stays 1.2.4).

@@ -63,6 +63,53 @@ export function MaintenanceBanner({ on }: { on: boolean }) {
   );
 }
 
+type Mgmt = { managed: boolean; console_name?: string; console_url?: string; since?: number; last_seen?: number | null; address?: string; user?: string };
+
+/** ESXi Host Client: "This host is being managed by vCenter Server" - here the LSX-VE Management Console. */
+export function ManagedBanner() {
+  const { can } = useSession();
+  const [m, setM] = useState<Mgmt | null>(null);
+  useEffect(() => { if (can("host.view")) api.get<Mgmt>("/api/v1/host/management").then(setM).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!m?.managed) return null;
+  return (
+    <div className="alert info" style={{ margin: "10px 14px 0" }}>
+      <Icon name="info" />
+      <div className="grow">This host is managed by <b>LSX-VE Management Console {m.console_name}</b>. Changes you make here directly are
+        allowed, but are best done from the console.</div>
+      {m.console_url && <a className="btn sm outline" href={m.console_url} target="_blank" rel="noreferrer">Open the console</a>}
+    </div>
+  );
+}
+
+/** Manage > Security & users: which Management Console manages this host; disconnect it. */
+export function ManagementPanel() {
+  const { can } = useSession();
+  const { data, reload } = useAsync<Mgmt>(() => api.get("/api/v1/host/management"));
+  const { run, busy } = useAction();
+  const [ask, setAsk] = useState(false);
+  return (
+    <Panel title="LSX-VE Management Console" icon="host">
+      {!data ? <Loading /> : !data.managed ? (
+        <div className="small muted">This host is not managed by an LSX-VE Management Console. Add it in the console with an administrator
+          account of this host: the console then works as the account <code>lsxmc</code>, with a token of its own.</div>
+      ) : (
+        <div className="form">
+          <div className="kv">
+            <div>Managed by</div><div>{data.console_name}{data.console_url && <> · <a href={data.console_url} target="_blank" rel="noreferrer">{data.console_url}</a></>}</div>
+            <div>Since</div><div>{data.since ? ts(data.since) : "—"}</div>
+            <div>Last contact</div><div>{data.last_seen ? `${ts(data.last_seen)}${data.address ? ` from ${data.address}` : ""}` : "—"}</div>
+            <div>Account</div><div><code>{data.user}</code></div>
+          </div>
+          <div><Btn kind="outline" disabled={!can("security.manage") || busy} onClick={() => setAsk(true)}>Disconnect from the console</Btn></div>
+        </div>
+      )}
+      {ask && <Confirm title="Disconnect from the Management Console" confirmLabel="Disconnect" onClose={() => setAsk(false)}
+        message={`The token of ${data?.console_name ?? "the console"} is revoked and the lsxmc account is disabled. The console shows this host as disconnected until it is added again. Virtual machines keep running.`}
+        onConfirm={() => run(() => api.del("/api/v1/host/management"), "Disconnected from the Management Console").then(() => { setAsk(false); reload(); })} />}
+    </Panel>
+  );
+}
+
 /** "Enter maintenance mode" dialog (ESXi: Host > Actions > Enter maintenance mode). */
 export function MaintenanceDialog({ onClose }: { onClose: () => void }) {
   const { data, error } = useAsync(() => api.get("/api/v1/host/maintenance"));

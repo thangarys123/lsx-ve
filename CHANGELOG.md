@@ -12,8 +12,9 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [1.3.0] - 2026-12-02
 
-Update **1.3.0** for installed hosts (the installation ISO stays 1.2.4): the host side of the new [LSX-VE Management Console](https://github.com/thangarys123/lsx-ve-management-console)
-(the vCenter Server of LSX-VE).
+Update **1.3.0** (build 20261202-0749): hosts can be managed by the LSX-VE Management Console (the vCenter Server of LSX-VE): Add host creates the account lsxmc with a token of its own; the host client shows which console manages it, and Manage > Security & SSH can disconnect it.
+
+The installation ISO stays 1.2.4. Console: https://github.com/thangarys123/lsx-ve-management-console
 
 ### Added
 - A host can be managed by an LSX-VE Management Console. "Add host" in the console signs in once with a host

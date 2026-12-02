@@ -30,7 +30,10 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 
 ## Hypervisor / VMs
 
-* No live migration, clustering, HA, shared-nothing vMotion equivalent, or vCenter-like management.
+* Moving VMs between hosts (powered off or live, shared-nothing) needs the LSX-VE Management Console 1.2.0 and
+  LSX-VE 1.4.0 on both hosts. Live migration needs a running VM without PCI/USB devices, snapshots or a host
+  CD/DVD drive, and a compatible CPU on both hosts; it has not yet been tested between real hosts. No clustering,
+  HA, DRS or automatic evacuation.
 * PCI passthrough needs an active IOMMU (`intel_iommu=on` / `amd_iommu=on`) and the VM powered off when the
   device is added. Devices the host needs (management NIC, controller of a used disk, primary GPU, bridges)
   are refused. A device whose IOMMU group holds other devices the host still drives is refused until
@@ -153,7 +156,7 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * Active Directory / LDAP authentication is not implemented. Users are local LSX-VE accounts.
 * Lockdown mode has no exception-user list. In strict mode the host can be recovered only from the web
   console (or by booting a rescue system).
-* Maintenance mode shuts VMs and containers down (no live migration on a standalone host) and blocks
+* Maintenance mode shuts VMs and containers down (it does not move them away; use Migrate in the console) and blocks
   their power-on.
 * Built-in TLS certificate: RSA self-signed. There is no ACME (Let's Encrypt) client, so import
   your own certificate instead.

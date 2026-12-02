@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { useLive, useLiveEvent } from "../live";
 import { useSession } from "../session";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Panel, useAction, useAsync } from "../ui";
-import { ago, bytes, ts } from "../util";
+import { ago, bytes, duration, ts } from "../util";
 
 /* ------------------------------------------------------------------ shared live state */
 export interface Alarm {
@@ -63,19 +63,43 @@ export function MaintenanceBanner({ on }: { on: boolean }) {
   );
 }
 
-type Mgmt = { managed: boolean; console_name?: string; console_url?: string; since?: number; last_seen?: number | null; address?: string; user?: string };
+export type Mgmt = { managed: boolean; console_name?: string; console_url?: string; since?: number; last_seen?: number | null;
+  address?: string; user?: string; connected?: boolean };
+
+/** Where the Management Console is: its address as it last called this host, else the host of its URL. */
+export function consoleAddress(m: Mgmt): string {
+  if (m.address) return m.address;
+  try { return m.console_url ? new URL(m.console_url).hostname : ""; } catch { return ""; }
+}
+
+/** The Management Console that manages this host (refreshed every 30 s). */
+export function useManagement(): Mgmt | null {
+  const { can } = useSession();
+  const [m, setM] = useState<Mgmt | null>(null);
+  useEffect(() => {
+    if (!can("host.view")) return;
+    const load = () => api.get<Mgmt>("/api/v1/host/management").then(setM).catch(() => {});
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return m;
+}
 
 /** ESXi Host Client: "This host is being managed by vCenter Server" - here the LSX-VE Management Console. */
 export function ManagedBanner() {
-  const { can } = useSession();
-  const [m, setM] = useState<Mgmt | null>(null);
-  useEffect(() => { if (can("host.view")) api.get<Mgmt>("/api/v1/host/management").then(setM).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const m = useManagement();
   if (!m?.managed) return null;
+  const addr = consoleAddress(m);
   return (
-    <div className="alert info" style={{ margin: "10px 14px 0" }}>
-      <Icon name="info" />
-      <div className="grow">This host is managed by <b>LSX-VE Management Console {m.console_name}</b>. Changes you make here directly are
-        allowed, but are best done from the console.</div>
+    <div className={`alert ${m.connected ? "info" : "warn"}`} style={{ margin: "10px 14px 0" }}>
+      <Icon name={m.connected ? "info" : "warn"} />
+      <div className="grow">
+        {m.connected
+          ? <>Connected to <b>LSX-VE Management Console {m.console_name}</b>{addr && <> at <span className="mono">{addr}</span></>}. </>
+          : <>Managed by <b>LSX-VE Management Console {m.console_name}</b>{addr && <> at <span className="mono">{addr}</span></>}, which has
+            not contacted this host for {m.last_seen ? duration(Date.now() / 1000 - m.last_seen) : "a while"}. </>}
+        Changes you make here directly are allowed, but are best done from the console.</div>
       {m.console_url && <a className="btn sm outline" href={m.console_url} target="_blank" rel="noreferrer">Open the console</a>}
     </div>
   );

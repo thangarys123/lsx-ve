@@ -36,6 +36,7 @@ class Ctx:
     console_tickets: Dict[str, dict] = field(default_factory=dict)
     last_vm_stats: Dict[str, dict] = field(default_factory=dict)
     vm_history: Dict[str, Any] = field(default_factory=dict)     # uuid -> deque of (ts, stats) samples
+    migrations: Dict[str, dict] = field(default_factory=dict)    # incoming VM migrations (routes_migration)
     alarms: Any = None                                           # api.alarms.AlarmManager
 
     def maintenance(self) -> dict:

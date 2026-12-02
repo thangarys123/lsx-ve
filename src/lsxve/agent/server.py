@@ -24,7 +24,7 @@ from .. import __version__
 from ..common import config, log, proc
 from ..common.validate import ValidationError
 from ..ct import lxc
-from ..host import hostcfg, mgmtbridge, ops, rpms, updater, vbios, vmio, vswitch
+from ..host import hostcfg, mgmtbridge, migstate, ops, rpms, updater, vbios, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
 
@@ -65,6 +65,9 @@ OPS = {
     "vmio.convert": vmio.convert,
     "vmio.pack_ova": vmio.pack_ova,
     "vmio.cleanup": vmio.cleanup,
+    "migration.read_state": migstate.read_state,
+    "migration.write_state": migstate.write_state,
+    "migration.remove_state": migstate.remove_state,
     "vbios.store": vbios.store,
     "vbios.delete": vbios.delete,
     "host.get_syslog": hostcfg.get_syslog,
@@ -144,7 +147,7 @@ class Handler(socketserver.StreamRequestHandler):
             LOG.warning("rejected agent connection from uid %s pid %s", uid, pid)
             return
         for raw in self.rfile:
-            if len(raw) > 4 * 1024 * 1024:     # a VBIOS file (base64, up to 2 MiB) is the largest request
+            if len(raw) > 24 * 1024 * 1024:    # UEFI NVRAM + TPM state of a migrating VM (base64) are the largest
                 break
             req = {}
             try:

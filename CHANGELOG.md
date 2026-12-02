@@ -10,6 +10,48 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
+Update **1.4.0** (build 20261202-2216): VMs move between hosts natively, powered off or live (while running), through the LSX-VE Management Console 1.2.0; the host summary shows the managing console and its address.
+
+The installation ISO stays 1.2.4. Live migration has not been run on real hosts yet (see Verified).
+
+### Added
+- Migration API for the Management Console (`hypervisor.migration` = `{"version": 1, "cold": true, "live": true}`):
+  - `GET /api/v1/vms/{uuid}/migration?mode=cold|live` describes a VM for a move: definition, disks, network
+    adapters, CD/DVD media, PCI/USB devices, snapshots (their XML, in parent order), UEFI variables and vTPM state,
+    the host CPU, and what blocks a cold or live move.
+  - `POST /api/v1/migration/incoming` (target) checks the plan and either names the files the console uploads
+    (cold) or creates empty disks of the same size, a one-time ticket and two ports (live);
+    `/incoming/{id}/finish` registers the VM, `/incoming/{id}/abort` removes what was prepared.
+  - `POST /api/v1/vms/{uuid}/migrate` (source, task `vm.migrate`) runs libvirt's live migration with storage copy
+    (`migrate3`, LIVE, PERSIST_DEST, UNDEFINE_SOURCE, AUTO_CONVERGE, NON_SHARED_DISK, optional bandwidth limit);
+    `/migrate/cancel` aborts it.
+  - The libvirt connection, memory stream and NBD disk stream go through a TLS tunnel to the target's HTTPS port
+    (`GET /api/v1/migration/tunnel`, HTTP upgrade, the target's certificate pinned by its SHA-256 thumbprint, a
+    one-time ticket): no other port is opened, the hosts need no shared storage or SSH trust.
+- A powered-off move keeps the UUID and MAC addresses (a copy that keeps the original gets new ones), puts each
+  network adapter on its own chosen network, keeps the snapshot tree, UEFI variables, vTPM state and CD/DVD media,
+  and maps PCI/USB devices to devices of the target host (or removes them). Disk files are copied as they are
+  (qcow2 checked: format, no backing file, size).
+- Agent operations `migration.read_state`, `migration.write_state`, `migration.remove_state` (UEFI variables and
+  swtpm state of one VM; paths checked).
+- The host summary shows "Management Console: Connected to {console} at {address}" (or "Not reachable" when the
+  console has not called for 2 minutes), also in Configuration; the banner at the top shows the address too.
+
+### Limits
+- Live: the VM must be running, without PCI/USB devices, without snapshots (libvirt cannot move them live), and
+  without a CD/DVD drive of the host; both hosts need a compatible CPU (host-passthrough needs the same model).
+
+### Verified
+- Unit tests (11 new: domain rewrite with and without identity, refusals, snapshot redefine and order, blockers,
+  migrate parameters, the tunnel end to end with 3 MiB both ways, a refused ticket, thumbprint format, package
+  validation); 100 tests pass, Python 3.9 compatibility check clean.
+- Dev-mode API: tunnel refusals (bad ticket 403, bad channel 400), `hypervisor.migration`, version mismatch 422.
+- The console's migration code against fake hosts (cold with two networks, snapshots, PCI mapping, ISO copy;
+  live; OVA fallback).
+- **Not verified:** a real libvirt migration (cold or live) between two installed hosts.
+
 ## [1.3.0] - 2026-12-02
 
 Update **1.3.0** (build 20261202-0749): hosts can be managed by the LSX-VE Management Console (the vCenter Server of LSX-VE): Add host creates the account lsxmc with a token of its own; the host client shows which console manages it, and Manage > Security & SSH can disconnect it.

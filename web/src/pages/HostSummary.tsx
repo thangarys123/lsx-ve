@@ -9,7 +9,7 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { Btn, Confirm, ErrorBox, Loading, Meter, Panel, useAsync, useToast } from "../ui";
 import { bytes, bps, duration } from "../util";
-import { MaintenanceDialog, useHostState } from "./HostAdmin";
+import { consoleAddress, MaintenanceDialog, useHostState, useManagement } from "./HostAdmin";
 import { CreateVm } from "./NewVm";
 
 export function HostSummary() {
@@ -20,6 +20,7 @@ export function HostSummary() {
   const [power, setPower] = useState<"reboot" | "poweroff" | null>(null);
   const [maintDlg, setMaint] = useState(false);
   const { maint } = useHostState();
+  const mgmt = useManagement();
   const nav = useNavigate();
   useEffect(() => {
     const t = setInterval(reload, 30000);
@@ -59,6 +60,14 @@ export function HostSummary() {
             <span><b>State</b><span className={`status ${hv.available ? "ok" : "error"}`}>{hv.available ? "Normal (connected to hypervisor)" : "Hypervisor unavailable"}</span></span>
             <span><b>Uptime</b>{duration(s.uptime)}</span>
             <span><b>Management IP</b><span className="mono">{s.management.ipv4[0]?.split("/")[0] ?? "—"}</span></span>
+            {mgmt?.managed && (
+              <span><b>Management Console</b>
+                <span className={`status ${mgmt.connected ? "ok" : "warning"}`}>
+                  {mgmt.connected ? "Connected to " : "Not reachable: "}{mgmt.console_name}
+                  {consoleAddress(mgmt) && <> at <span className="mono">{consoleAddress(mgmt)}</span></>}
+                </span>
+              </span>
+            )}
           </div>
         </div>
         <div className="right">
@@ -105,6 +114,9 @@ export function HostSummary() {
             <div>IPv4</div><div className="mono">{s.management.ipv4.join(", ") || "—"}</div>
             <div>IPv6</div><div className="mono">{s.management.ipv6.join(", ") || "—"}</div>
             <div>Gateway</div><div className="mono">{s.management.gateway ?? "—"}</div>
+            <div>Management Console</div><div>{mgmt?.managed
+              ? <>{mgmt.console_name}{consoleAddress(mgmt) && <> at <span className="mono">{consoleAddress(mgmt)}</span></>} · {mgmt.connected ? "connected" : "not reachable"}</>
+              : "Not managed"}</div>
           </div>
         </Panel>
         <div className="grid">

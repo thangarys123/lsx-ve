@@ -147,6 +147,8 @@ def register(ctx: Ctx) -> None:
             "video_models": domxml.VIDEO_MODELS, "stop_actions": domxml.STOP_ACTIONS,
             "guest_tools": os.path.isfile(str(config.GUEST_TOOLS_ISO)), "host_mhz": cpu["mhz"],
             "maintenance": bool(ctx.maintenance().get("enabled")),
+            # moving VMs between hosts (LSX-VE Management Console): package version, live migration
+            "migration": {"version": 1, "cold": True, "live": True},
         })
 
     @handler

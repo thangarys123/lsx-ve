@@ -314,9 +314,12 @@ def register(ctx: Ctx, secure_cookie: bool) -> None:
         t = db.one("SELECT * FROM api_tokens ORDER BY created DESC LIMIT 1")
         if not t:
             return {"managed": False}
+        # the console polls every host every 20 s and the token records its last use (every 30 s at most) and the
+        # address it came from: seen in the last 2 minutes = connected
+        last = t["last_used"] or t["created"] or 0
         return {"managed": True, "console_id": t["console_id"], "console_name": t["console_name"],
                 "console_url": t["console_url"], "since": t["created"], "last_seen": t["last_used"],
-                "address": t["ip"], "user": CONSOLE_USER}
+                "address": t["ip"], "user": CONSOLE_USER, "connected": time.time() - last < 120}
 
     @handler
     async def management_get(req: Request) -> Response:

@@ -1730,5 +1730,289 @@ class ManagementConsoleToken(unittest.TestCase):
         self.assertEqual(auth.bearer_token(R({})), "")
 
 
+SRC_DOMAIN = """<domain type='kvm' xmlns:qemu='http://libvirt.org/schemas/domain/qemu/1.0'>
+  <name>web01</name>
+  <uuid>6f1c2b0e-1a2b-4c3d-9e8f-0123456789ab</uuid>
+  <memory unit='KiB'>2097152</memory>
+  <vcpu placement='static'>2</vcpu>
+  <os firmware='efi'>
+    <type arch='x86_64' machine='pc-q35-rhel9.4.0'>hvm</type>
+    <loader readonly='yes' secure='yes' type='pflash'>/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd</loader>
+    <nvram template='/usr/share/edk2/ovmf/OVMF_VARS.secboot.fd'>/var/lib/libvirt/qemu/nvram/web01_VARS.fd</nvram>
+  </os>
+  <cpu mode='host-passthrough' check='none' migratable='on'/>
+  <devices>
+    <emulator>/usr/libexec/qemu-kvm</emulator>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' cache='none' io='threads'/>
+      <source file='/lsxve/datastores/datastore1/web01_0.qcow2'><seclabel model='dac' relabel='no'/></source>
+      <target dev='vda' bus='virtio'/>
+      <boot order='1'/>
+      <address type='pci' domain='0x0000' bus='0x04' slot='0x00' function='0x0'/>
+    </disk>
+    <disk type='block' device='disk'>
+      <driver name='qemu' type='raw'/>
+      <source dev='/dev/vg0/web01_1'/>
+      <target dev='sdb' bus='sata'/>
+    </disk>
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='/lsxve/iso/rocky.iso'/>
+      <target dev='sdc' bus='sata' tray='closed'/>
+      <readonly/>
+    </disk>
+    <interface type='network'>
+      <mac address='52:54:00:aa:bb:01'/>
+      <source network='default'/>
+      <target dev='vnet3'/>
+      <model type='virtio'/>
+      <address type='pci' domain='0x0000' bus='0x01' slot='0x00' function='0x0'/>
+    </interface>
+    <interface type='bridge'>
+      <mac address='52:54:00:aa:bb:02'/>
+      <source bridge='br1'/>
+      <model type='e1000e'/>
+    </interface>
+    <serial type='pty'><target type='isa-serial' port='0'/></serial>
+    <serial type='file'><source path='/lsxve/datastores/datastore1/web01-com2.log'/><target port='1'/></serial>
+    <graphics type='vnc' port='5901' autoport='yes' listen='127.0.0.1' passwd='oldpass1'/>
+    <hostdev mode='subsystem' type='pci' managed='yes'>
+      <source><address domain='0x0000' bus='0x01' slot='0x00' function='0x0'/></source>
+      <rom file='/var/lib/lsxve/vbios/gpu.rom'/>
+    </hostdev>
+  </devices>
+  <seclabel type='dynamic' model='selinux' relabel='yes'/>
+  <qemu:commandline><qemu:arg value='-foo'/></qemu:commandline>
+</domain>"""
+
+
+class Migration14(unittest.TestCase):
+    """1.4.0: VMs move between hosts (Management Console), cold with the same identity and live."""
+
+    def plan(self, **kw):
+        p = {"disks": {"vda": {"path": "/lsxve/datastores/ds2/web01_0.qcow2", "block": False, "format": "qcow2"},
+                       "sdb": {"path": "/dev/vg9/web01_1", "block": True, "format": "raw"}},
+             "cdroms": {"sdc": "/lsxve/iso/rocky.iso"},
+             "nics": [{"type": "network", "source": "prod"}, {"type": "network", "source": "backup"}],
+             "hostdevs": {"pci:0000:01:00.0": {"type": "pci", "address": "0000:41:00.0",
+                                               "rom_path": "/var/lib/lsxve/vbios/gpu.rom"}},
+             "nvram": "/var/lib/libvirt/qemu/nvram/web01_VARS.fd", "serial_dir": "/lsxve/datastores/ds2",
+             "vnc_password": "newpass1"}
+        p.update(kw)
+        return p
+
+    def test_rewrite_keeps_identity(self):
+        from lsxve.hv import migration as mig
+        out = ET.fromstring(mig.rewrite_domain_xml(SRC_DOMAIN, self.plan()))
+        self.assertEqual(out.findtext("uuid"), "6f1c2b0e-1a2b-4c3d-9e8f-0123456789ab")
+        self.assertEqual([m.get("address") for m in out.findall("devices/interface/mac")],
+                         ["52:54:00:aa:bb:01", "52:54:00:aa:bb:02"])
+        disks = {d.find("target").get("dev"): d for d in out.findall("devices/disk")}
+        self.assertEqual(disks["vda"].find("source").get("file"), "/lsxve/datastores/ds2/web01_0.qcow2")
+        self.assertIsNone(disks["vda"].find("source/seclabel"))
+        self.assertIsNotNone(disks["vda"].find("address"))          # PCI slot kept: same hardware for the guest
+        self.assertEqual(disks["sdb"].get("type"), "block")
+        self.assertEqual(disks["sdb"].find("source").get("dev"), "/dev/vg9/web01_1")
+        self.assertEqual(disks["sdc"].find("source").get("file"), "/lsxve/iso/rocky.iso")
+        nics = out.findall("devices/interface")
+        self.assertEqual([(n.get("type"), n.find("source").get("network")) for n in nics],
+                         [("network", "prod"), ("network", "backup")])
+        self.assertIsNone(nics[0].find("target"))                    # vnet3 belongs to the source host
+        self.assertEqual(nics[1].find("model").get("type"), "e1000e")
+        a = out.find("devices/hostdev/source/address")
+        self.assertEqual((a.get("bus"), a.get("slot")), ("0x41", "0x00"))
+        self.assertEqual(out.find("devices/hostdev/rom").get("file"), "/var/lib/lsxve/vbios/gpu.rom")
+        self.assertEqual(out.find("devices/serial[@type='file']/source").get("path"),
+                         "/lsxve/datastores/ds2/web01-com2.log")
+        self.assertEqual(out.find("devices/graphics").get("passwd"), "newpass1")
+        self.assertIsNone(out.find("seclabel"))
+        self.assertIsNone(out.find("{http://libvirt.org/schemas/domain/qemu/1.0}commandline"))
+        self.assertEqual(out.findtext("os/nvram"), "/var/lib/libvirt/qemu/nvram/web01_VARS.fd")
+
+    def test_rewrite_new_identity_and_eject(self):
+        from lsxve.hv import migration as mig
+        out = ET.fromstring(mig.rewrite_domain_xml(SRC_DOMAIN, self.plan(
+            uuid=None, macs=[None, None], cdroms={}, hostdevs={}, serial_dir=None, drop_loader=True)))
+        self.assertIsNone(out.find("uuid"))
+        self.assertEqual(out.findall("devices/interface/mac"), [])
+        cd = [d for d in out.findall("devices/disk") if d.get("device") == "cdrom"][0]
+        self.assertIsNone(cd.find("source"))
+        self.assertIsNone(cd.find("target").get("tray"))
+        self.assertEqual(out.findall("devices/hostdev"), [])
+        self.assertEqual(out.findall("devices/serial[@type='file']"), [])
+        self.assertEqual(len(out.findall("devices/serial")), 1)       # the console port stays
+        ld = out.find("os/loader")
+        self.assertEqual((ld.get("secure"), ld.text), ("yes", None))   # firmware picked by libvirt, Secure Boot kept
+        self.assertIsNone(out.find("os/nvram").get("template"))
+
+    def test_rewrite_refuses(self):
+        from lsxve.hv import migration as mig
+        with self.assertRaises(mig.MigrationError):            # a disk without target
+            mig.rewrite_domain_xml(SRC_DOMAIN, self.plan(disks={"vda": self.plan()["disks"]["vda"]}))
+        with self.assertRaises(mig.MigrationError):            # one network for two adapters
+            mig.rewrite_domain_xml(SRC_DOMAIN, self.plan(nics=[{"type": "network", "source": "x"}]))
+        direct = SRC_DOMAIN.replace("<interface type='bridge'>", "<interface type='direct'>")
+        with self.assertRaises(mig.MigrationError):
+            mig.rewrite_domain_xml(direct, self.plan())
+        fs = SRC_DOMAIN.replace("<graphics", "<filesystem type='mount'><source dir='/srv'/><target dir='x'/></filesystem><graphics")
+        with self.assertRaises(mig.MigrationError):
+            mig.rewrite_domain_xml(fs, self.plan())
+
+    def test_snapshot_redefine(self):
+        from lsxve.hv import migration as mig
+        old = SRC_DOMAIN.replace("<disk type='block' device='disk'>", "<disk type='file' device='disk'>") \
+            .replace("<source dev='/dev/vg0/web01_1'/>", "<source file='/x/old.qcow2'/>") \
+            .replace("<target dev='sdb' bus='sata'/>", "<target dev='sdd' bus='sata'/>")
+        snap = (f"<domainsnapshot><name>before-update</name><state>shutoff</state><creationTime>1700000000"
+                f"</creationTime><disks><disk name='vda' snapshot='internal'/><disk name='sdd' snapshot='internal'/>"
+                f"</disks>{old}</domainsnapshot>")
+        plan = {**self.plan(), "uuid": "11111111-2222-3333-4444-555555555555", "macs": ["52:54:00:00:00:01", None]}
+        out = ET.fromstring(mig.rewrite_snapshot_xml(snap, plan))
+        self.assertEqual(out.findtext("domain/uuid"), "11111111-2222-3333-4444-555555555555")
+        self.assertEqual([d.get("name") for d in out.findall("disks/disk")], ["vda"])   # sdd no longer exists
+        self.assertEqual([d.find("target").get("dev") for d in out.findall("domain/devices/disk")], ["vda", "sdc"])
+        self.assertEqual(out.find("domain/devices/interface/mac").get("address"), "52:54:00:00:00:01")
+
+    def test_snapshot_order(self):
+        from lsxve.hv import migration as mig
+        snaps = [{"name": "c", "parent": "b", "created": 1}, {"name": "a", "parent": None, "created": 3},
+                 {"name": "b", "parent": "a", "created": 2}, {"name": "x", "parent": "gone", "created": 0}]
+        self.assertEqual([s["name"] for s in mig.snapshot_order(snaps)], ["x", "a", "b", "c"])
+
+    def test_blockers(self):
+        from lsxve.hv import migration as mig
+        pkg = {"state": "running", "disks": [{"target": "vda", "datastore": "ds1"}], "hostdevs": [], "snapshots": [],
+               "cdroms": []}
+        self.assertEqual(mig.blockers(pkg), {"cold": [], "live": []})
+        b = mig.blockers({**pkg, "state": "shutoff", "snapshots": [{"name": "s"}],
+                          "hostdevs": [{"id": "pci:0000:01:00.0"}], "cdroms": [{"target": "sdc", "host_drive": "sr0"}]})
+        self.assertEqual(b["cold"], [])
+        self.assertEqual(len(b["live"]), 4)
+        b = mig.blockers({**pkg, "disks": [{"target": "vda", "datastore": None}, {"target": "vdb", "datastore": "d",
+                                                                                   "backing": "/x/base.qcow2"}]})
+        self.assertEqual(len(b["cold"]), 2)
+        self.assertTrue(set(b["cold"]) <= set(b["live"]))
+
+    def test_migrate_params(self):
+        from lsxve.hv import migration as mig
+        p, flags = mig.migrate_params("<d/>", "<p/>", 49160, 49161, ["vda", "sdb"], 200)
+        self.assertEqual(p["migrate_uri"], "tcp://127.0.0.1:49160")
+        self.assertEqual(p["disks_uri"], "tcp://127.0.0.1:49161")
+        self.assertEqual(p["listen_address"], "127.0.0.1")
+        self.assertEqual(p["migrate_disks"], ["vda", "sdb"])
+        self.assertEqual(p["bandwidth"], 200)
+        self.assertTrue(flags & mig.MIGRATE_LIVE and flags & mig.MIGRATE_NON_SHARED_DISK and
+                        flags & mig.MIGRATE_UNDEFINE_SOURCE and flags & mig.MIGRATE_PERSIST_DEST)
+
+    def test_tunnel_end_to_end(self):
+        """Bytes pass both ways through Forwarder -> HTTP upgrade -> serve_tunnel -> a local service, including
+        data the service sends first (NBD servers speak first)."""
+        import asyncio
+        import socket
+        import threading
+        from lsxve.hv import migration as mig
+        svc = socket.socket()
+        svc.bind(("127.0.0.1", 0))
+        svc.listen(4)
+        svc_port = svc.getsockname()[1]
+
+        def service():
+            c, _ = svc.accept()
+            c.sendall(b"HELLO")                      # server speaks first
+            data = b""
+            while not data.endswith(b"END"):
+                chunk = c.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+            c.sendall(data[::-1])
+            c.close()
+        threading.Thread(target=service, daemon=True).start()
+        loop = asyncio.new_event_loop()
+        seen = {}
+
+        async def handle(reader, writer):
+            head = await reader.readuntil(b"\r\n\r\n")
+            seen["head"] = head.decode()
+            await mig.serve_tunnel(reader, writer, ("tcp", svc_port))
+            writer.close()
+
+        srv = loop.run_until_complete(asyncio.start_server(handle, "127.0.0.1", 0))
+        gw_port = srv.sockets[0].getsockname()[1]
+        th = threading.Thread(target=loop.run_forever, daemon=True)
+        th.start()
+        try:
+            tun = mig.Tunnel("127.0.0.1", gw_port, "", "tkt", tls=False)
+            fwd = mig.Forwarder(tun, "nbd", 0)
+            c = socket.create_connection(("127.0.0.1", fwd.port), timeout=10)
+            self.assertEqual(c.recv(5), b"HELLO")
+            payload = os.urandom(3 * 1024 * 1024) + b"END"
+            c.sendall(payload)
+            got = b""
+            while len(got) < len(payload):
+                chunk = c.recv(1024 * 1024)
+                if not chunk:
+                    break
+                got += chunk
+            self.assertEqual(got, payload[::-1])
+            c.close()
+            fwd.close()
+            self.assertIn("channel=nbd", seen["head"])
+            self.assertIn("ticket=tkt", seen["head"])
+            self.assertIn("Upgrade: lsxve-migration", seen["head"])
+        finally:
+            loop.call_soon_threadsafe(srv.close)
+            loop.call_soon_threadsafe(loop.stop)
+            th.join(5)
+            svc.close()
+
+    def test_tunnel_refused(self):
+        import asyncio
+        import threading
+        from lsxve.hv import migration as mig
+        loop = asyncio.new_event_loop()
+
+        async def handle(reader, writer):
+            await reader.readuntil(b"\r\n\r\n")
+            body = b'{"error":{"message":"invalid or expired migration ticket"}}'
+            writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+            await writer.drain()
+            writer.close()
+        srv = loop.run_until_complete(asyncio.start_server(handle, "127.0.0.1", 0))
+        port = srv.sockets[0].getsockname()[1]
+        th = threading.Thread(target=loop.run_forever, daemon=True)
+        th.start()
+        try:
+            with self.assertRaises(mig.MigrationError) as cm:
+                mig.Tunnel("127.0.0.1", port, "", "bad", tls=False).open("rpc")
+            self.assertIn("403", str(cm.exception))
+            self.assertIn("expired", str(cm.exception))
+        finally:
+            loop.call_soon_threadsafe(srv.close)
+            loop.call_soon_threadsafe(loop.stop)
+            th.join(5)
+
+    def test_thumbprint_format(self):
+        from lsxve.hv import migration as mig
+        t = mig.thumbprint(b"abc")
+        self.assertEqual(len(t), 95)
+        self.assertEqual(t, t.upper())
+
+    def test_routes_package_validation(self):
+        from lsxve.api import routes_migration as rm
+        pkg = {"version": 1, "uuid": "6f1c2b0e-1a2b-4c3d-9e8f-0123456789ab", "name": "web01", "xml": SRC_DOMAIN,
+               "firmware": "uefi", "disks": [{"target": "vda", "format": "qcow2", "capacity": 10, "datastore": "d"}],
+               "snapshots": [], "hostdevs": [{"id": "pci:0000:01:00.0"}, {"id": "evil"}]}
+        out = rm._package(pkg)
+        self.assertEqual(out["nic_count"], 2)
+        self.assertEqual([h["id"] for h in out["hostdevs"]], ["pci:0000:01:00.0"])
+        with self.assertRaises(v.ValidationError):
+            rm._package({**pkg, "version": 2})
+        with self.assertRaises(v.ValidationError):
+            rm._package({**pkg, "disks": [{"target": "../../etc", "format": "qcow2"}]})
+        with self.assertRaises(v.ValidationError):
+            rm._package({**pkg, "xml": "<domain"})
+
+
 if __name__ == "__main__":
     unittest.main()

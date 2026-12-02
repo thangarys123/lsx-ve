@@ -133,6 +133,7 @@ class Route:
     stream: bool
     websocket: bool
     max_body: int
+    upgrade: bool = False      # handler(req, reader, writer) takes over the connection (answers 101 itself)
 
 
 class Router:
@@ -140,9 +141,11 @@ class Router:
         self.routes: List[Route] = []
 
     def add(self, method: str, pattern: str, handler, perm: Optional[str] = None, auth: bool = True,
-            csrf: bool = True, stream: bool = False, websocket: bool = False, max_body: int = MAX_JSON_BODY):
+            csrf: bool = True, stream: bool = False, websocket: bool = False, max_body: int = MAX_JSON_BODY,
+            upgrade: bool = False):
         rx = "^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$"
-        self.routes.append(Route(method, re.compile(rx), handler, perm, auth, csrf, stream, websocket, max_body))
+        self.routes.append(Route(method, re.compile(rx), handler, perm, auth, csrf, stream, websocket, max_body,
+                                 upgrade))
 
     def match(self, method: str, path: str) -> Tuple[Optional[Route], Dict[str, str], bool]:
         path_matched = False
@@ -358,6 +361,11 @@ class HTTPServer:
                 elif route.websocket:
                     await self._upgrade(req, route, reader, writer)
                     return False
+                elif route.upgrade:
+                    await route.handler(req, reader, writer)
+                    log.kv(LOG, 20, "request", method=req.method, path=path, status=101, ip=ip,
+                           ms=round((time.monotonic() - started) * 1000, 1))
+                    return False
                 else:
                     resp = await route.handler(req)
                     if route.stream and req.content_length:
@@ -374,7 +382,7 @@ class HTTPServer:
             if e.details is not None:
                 body["error"]["details"] = e.details
             resp = json_response(body, e.status)
-            if route and route.stream and clen:
+            if route and ((route.stream and clen) or route.upgrade):
                 keep_alive = False
         except asyncio.TimeoutError:
             resp = json_response({"error": {"code": "timeout", "message": "Request timed out"}}, 408)

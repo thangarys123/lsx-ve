@@ -12,7 +12,7 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [1.3.0] - 2026-12-02
 
-The host side of the new [LSX-VE Management Console](https://github.com/thangarys123/lsx-ve-management-console)
+Update **1.3.0** for installed hosts (the installation ISO stays 1.2.4): the host side of the new [LSX-VE Management Console](https://github.com/thangarys123/lsx-ve-management-console)
 (the vCenter Server of LSX-VE).
 
 ### Added

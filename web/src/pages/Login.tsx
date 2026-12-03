@@ -3,6 +3,22 @@ import { useState } from "react";
 import { api, setCsrf } from "../api";
 import { Icon, Logo } from "../icons";
 
+const DOCS_URL = "https://lsxve.foghost-liberec.eu/docs/";
+
+/* Decorative facets in the top-left corner: a few overlapping translucent triangles. */
+function Facets() {
+  return (
+    <svg className="hl-facets" viewBox="0 0 520 360" preserveAspectRatio="xMinYMin meet" aria-hidden="true">
+      <polygon points="230,0 330,0 280,60" fill="#3d8bfd" fillOpacity=".10" />
+      <polygon points="300,0 460,0 430,44 290,44" fill="#3d8bfd" fillOpacity=".38" />
+      <polygon points="0,0 230,0 280,60 230,130 0,130" fill="#0a111d" fillOpacity=".16" />
+      <polygon points="280,60 360,130 280,250 230,130" fill="#56b4f9" fillOpacity=".07" />
+      <polygon points="230,130 280,250 360,130 470,330" fill="#56b4f9" fillOpacity=".05" />
+      <polygon points="230,0 280,60 230,130 150,40" fill="#56b4f9" fillOpacity=".06" />
+    </svg>
+  );
+}
+
 export function Login({ hostname, onLogin }: { hostname: string; onLogin: () => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -24,28 +40,32 @@ export function Login({ hostname, onLogin }: { hostname: string; onLogin: () => 
     }
   };
   return (
-    <div className="login-bg">
-      <form className="login form" onSubmit={submit}>
-        <div className="brand">
-          <Logo size={40} />
-          <span className="name">LSX-VE</span>
-        </div>
-        <div className="tag">Linux Server eXtended · Virtualization Environment</div>
-        {hostname && <div className="host"><Icon name="host" size={12} style={{ verticalAlign: -2 }} /> {hostname}</div>}
-        <div className="field">
+    <div className="hl">
+      <Facets />
+      <div className="hl-mark">
+        <Logo size={44} />
+        <span>LSX-VE</span>
+      </div>
+      <main className="hl-main">
+        <form className="hl-form" onSubmit={submit}>
           <label htmlFor="u">User name</label>
           <input id="u" type="text" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
-        </div>
-        <div className="field">
           <label htmlFor="p">Password</label>
           <input id="p" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          {error && <div className="hl-err" role="alert"><Icon name="error" size={13} /><span>{error}</span></div>}
+          <button className="hl-btn" disabled={busy || !username || !password}>{busy ? "Signing in…" : "Log in"}</button>
+        </form>
+        <div className="hl-sep" />
+        <div className="hl-product">
+          <div className="hl-pname"><b>LSX-VE</b> Host Client</div>
+          <div className="hl-ptag">Linux Server eXtended · Virtualization Environment</div>
+          {hostname && <div className="hl-host"><Icon name="host" size={12} style={{ verticalAlign: -2 }} /> {hostname}</div>}
         </div>
-        {error && <div className="alert err" role="alert"><Icon name="error" /><div>{error}</div></div>}
-        <button className="btn primary" style={{ height: 34, justifyContent: "center" }} disabled={busy || !username || !password}>
-          {busy ? "Signing in…" : "Log in"}
-        </button>
-        <div className="foot">Sessions expire after inactivity. All actions are audited.</div>
-      </form>
+      </main>
+      <footer className="hl-foot">
+        <a href={DOCS_URL} target="_blank" rel="noopener noreferrer"><Icon name="info" size={13} style={{ verticalAlign: -2 }} /> Open the LSX-VE documentation</a>
+        <span>Sessions expire after inactivity. All actions are audited.</span>
+      </footer>
     </div>
   );
 }

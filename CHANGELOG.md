@@ -10,6 +10,20 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-03
+
+Update **1.4.1** (build 20261203-1555): a new login page for the host client.
+
+The installation ISO stays 1.2.4.
+
+### Changed
+- The login page is a full-page layout instead of a centered card: the LSX-VE mark in the top-left corner, the
+  form with its labels on the left, a divider, then "LSX-VE Host Client" with the product name and the host name,
+  and a footer bar with a link to the documentation. On a narrow screen the product name goes above the form.
+
+### Verified
+- Dev-mode web UI: the page, a failed login message; type check. **Not verified** on a real installed host.
+
 ## [1.4.0] - 2026-12-02
 
 Update **1.4.0** (build 20261202-2216): VMs move between hosts natively, powered off or live (while running), through the LSX-VE Management Console 1.2.0; the host summary shows the managing console and its address.

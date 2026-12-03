@@ -10,6 +10,17 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-03
+
+Update **1.4.3** (build 20261203-2132): the login page shows a honeycomb pattern.
+
+### Changed
+- The decoration in the top-left corner of the login page is a honeycomb of translucent hexagons that thins
+  out away from the corner, instead of triangles.
+
+### Verified
+- Dev web client: the login page; type check, web build. **Not verified** on a host.
+
 ## [1.4.2] - 2026-12-03
 
 Update **1.4.2** (build 20261203-1613): the update progress bar moves while the Rocky Linux packages install.

@@ -5,16 +5,33 @@ import { Icon, Logo } from "../icons";
 
 const DOCS_URL = "https://lsxve.foghost-liberec.eu/docs/";
 
-/* Decorative facets in the top-left corner: a few overlapping translucent triangles. */
+/* Pointy-top hexagon of radius r around cx, cy. */
+const hex = (cx: number, cy: number, r: number) =>
+  [0, 1, 2, 3, 4, 5].map((k) => {
+    const a = (Math.PI / 3) * k - Math.PI / 2;
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }).join(" ");
+
+/* Decorative honeycomb in the top-left corner: translucent cells that thin out away from the corner. */
+const R = 30, W = Math.sqrt(3) * R, COLORS = ["#3d8bfd", "#56b4f9", "#2a6fdb", "#0a111d"];
+const CELLS = (() => {
+  const out: { p: string; c: string; o: number; line: boolean }[] = [];
+  for (let row = 0; row < 9; row++)
+    for (let col = 0; col < 10; col++) {
+      const cx = col * W + (row % 2 ? W / 2 : 0), cy = row * 1.5 * R;
+      const fade = 1 - Math.hypot(cx / 520, cy / 340) * 1.15;            // 1 at the corner, <0 far out
+      const h = (row * 7 + col * 13 + row * col) % 11;                       // fixed pseudo-random pick
+      if (fade <= 0 || h === 3 || h === 8) continue;                         // leave some cells open
+      out.push({ p: hex(cx, cy, R - 2), c: COLORS[h % 4], o: +(fade * (h % 3 === 0 ? 0.42 : 0.16)).toFixed(3), line: h === 5 || h === 10 });
+    }
+  return out;
+})();
 function Facets() {
   return (
     <svg className="hl-facets" viewBox="0 0 520 360" preserveAspectRatio="xMinYMin meet" aria-hidden="true">
-      <polygon points="230,0 330,0 280,60" fill="#3d8bfd" fillOpacity=".10" />
-      <polygon points="300,0 460,0 430,44 290,44" fill="#3d8bfd" fillOpacity=".38" />
-      <polygon points="0,0 230,0 280,60 230,130 0,130" fill="#0a111d" fillOpacity=".16" />
-      <polygon points="280,60 360,130 280,250 230,130" fill="#56b4f9" fillOpacity=".07" />
-      <polygon points="230,130 280,250 360,130 470,330" fill="#56b4f9" fillOpacity=".05" />
-      <polygon points="230,0 280,60 230,130 150,40" fill="#56b4f9" fillOpacity=".06" />
+      {CELLS.map((x, i) => x.line
+        ? <polygon key={i} points={x.p} fill="none" stroke="#56b4f9" strokeOpacity={x.o * 2.2} strokeWidth="1.2" />
+        : <polygon key={i} points={x.p} fill={x.c} fillOpacity={x.o} />)}
     </svg>
   );
 }

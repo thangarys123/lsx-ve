@@ -10,6 +10,26 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-03
+
+Update **1.4.2** (build 20261203-1613): the update progress bar moves while the Rocky Linux packages install.
+
+The installation ISO stays 1.2.4. An update is installed by the release that is already on the host, so the
+new progress shows from the update after 1.4.2 on.
+
+### Fixed
+- Manage > Update stood still at *Installing - 8%* for the whole Rocky Linux part of an update (dnf, often
+  several minutes with a new kernel) and then jumped. dnf now runs without `-q` and the agent reads its output
+  as it goes: repository metadata, each downloaded package (`3 / 52`), each transaction step and the verify
+  step. The API reads that once a second (new agent call `host.rpm_progress`) and moves the task between 40 and
+  75 %; the Rocky Linux row shows what dnf is doing, e.g. *downloading packages 12 / 52*. The bar never goes
+  back. The same progress shows in the Management Console (Host > Updates reads the host's task).
+
+### Verified
+- Unit tests with real dnf output lines (download, transaction, cleanup, verify, two dnf runs) and the new
+  streamed command runner (lines, error text, timeout, allow-list); 104 unit tests. **Not verified** on a real
+  host.
+
 ## [1.4.1] - 2026-12-03
 
 Update **1.4.1** (build 20261203-1555): a new login page for the host client.

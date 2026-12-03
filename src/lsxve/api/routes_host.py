@@ -2,10 +2,12 @@
 """Host summary, monitoring, configuration, security and log endpoints."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import threading
 import time
 
 from .. import PRODUCT, __build__, __version__
@@ -60,6 +62,40 @@ def register(ctx: Ctx) -> None:
     def rpm_probe(rpm_list: list, install: list = None) -> dict:
         """Which of a release's Rocky Linux / EPEL packages this host has in an older version or lacks."""
         return ctx.agent.call("host.rpm_status", timeout=120, rpms=rpm_list, install=install or [])
+
+    @contextlib.contextmanager
+    def _rpm_progress(tc, lo: int, hi: int):
+        """While host.rpm_upgrade runs, read the agent's dnf progress once a second and show it as task
+        progress between lo and hi, with what dnf is doing (downloading 3 of 52 packages, ...)."""
+        stop = threading.Event()
+        words = {"downloading": "downloading packages", "installing": "installing",
+                 "verifying": "verifying", "metadata": "reading the package repositories"}
+
+        def poll() -> None:
+            last = None
+            while not stop.wait(1.0):
+                try:
+                    p = ctx.agent.call("host.rpm_progress", timeout=5)
+                except Exception:  # noqa: BLE001 - an agent without the call (or busy): keep the last value
+                    continue
+                if not p or not p.get("running"):
+                    continue
+                pct = lo + (hi - lo) * int(p.get("percent") or 0) // 100
+                step = words.get(p.get("phase") or "", "")
+                if p.get("total"):
+                    step += f" {p.get('done', 0)} / {p['total']}"
+                cur = (pct, step)
+                if cur != last:
+                    last = cur
+                    tc.progress(pct, "Installing Rocky Linux updates" + (f": {step}" if step else ""))
+
+        th = threading.Thread(target=poll, name="rpm-progress", daemon=True)
+        th.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            th.join(timeout=3)
 
     # updates from the GitHub repository (host/update.py: check + download, host/updater.py: install)
     @handler
@@ -126,7 +162,9 @@ def register(ctx: Ctx) -> None:
             if n_rpm:
                 # before LSX-VE: if dnf fails, nothing of LSX-VE has changed yet (dnf itself is all-or-nothing)
                 tc.progress(40, f"Installing Rocky Linux updates: {n_rpm} package{'s' if n_rpm != 1 else ''} (dnf)")
-                r = ctx.agent.call("host.rpm_upgrade", timeout=3700, rpms=rpm_list, install=latest.get("install") or [])
+                with _rpm_progress(tc, 40, 75):
+                    r = ctx.agent.call("host.rpm_upgrade", timeout=3700, rpms=rpm_list,
+                                       install=latest.get("install") or [])
                 res["rpms_upgraded"] = r.get("upgraded", 0) + len(r.get("installed") or [])   # updated + new
                 ks = r.get("kernel_state") or {}
                 if ks.get("restart_needed") and ks.get("newest"):

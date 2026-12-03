@@ -1198,9 +1198,10 @@ class VersionAndUpdate(unittest.TestCase):
             out = "".join(f"{n} x86_64 {installed[n]}\n" if n in installed else f"package {n} is not installed\n"
                           for n in argv[4:])
             return subprocess.CompletedProcess(argv, 0, out, "")
-        saved = (rpms.proc.run, getattr(rpms.os, "uname", None))
+        saved = (rpms.proc.run, getattr(rpms.os, "uname", None), rpms.proc.stream)
         try:
             rpms.proc.run = fake_run
+            rpms.proc.stream = lambda argv, on_line, timeout=30, unbuffered_python=False: fake_run(argv).returncode
             rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-741.22.1.el9_9.x86_64"})()
             st = rpms.status(good)
             self.assertEqual([x["name"] for x in st["pending"]], ["kernel-core", "openssh-server"])   # podman not installed
@@ -1208,7 +1209,7 @@ class VersionAndUpdate(unittest.TestCase):
             self.assertFalse(st["kernel_state"]["restart_needed"])
             r = rpms.upgrade(good)
             dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
-            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "upgrade", "kernel-core.x86_64", "openssh-server.x86_64"]])
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "--refresh", "upgrade", "kernel-core.x86_64", "openssh-server.x86_64"]])
             self.assertEqual(r["upgraded"], 2)
             self.assertTrue(r["reboot_required"])                               # new kernel, still running the old one
             self.assertEqual(r["kernel_state"]["newest"], "5.14.0-741.28.1.el9_9.x86_64")
@@ -1224,7 +1225,7 @@ class VersionAndUpdate(unittest.TestCase):
                                              "installed": "0:3.34.1-11.el9_8"}])
             self.assertEqual(rpms.status(lag)["count"], 1)                       # still listed as an available update
         finally:
-            rpms.proc.run = saved[0]
+            rpms.proc.run, rpms.proc.stream = saved[0], saved[2]
             if saved[1] is None:
                 del rpms.os.uname
             else:
@@ -1306,29 +1307,30 @@ class VersionAndUpdate(unittest.TestCase):
         def fake_run(argv, timeout=30, input_text=None, check=True, ok_codes=(0,), extra_env=None):
             calls.append(argv)
             if argv[0] == "/usr/bin/dnf":
-                for n in argv[5:]:
+                for n in argv[4:]:                                  # dnf -y --refresh install <names>
                     installed[n] = "0:1.0-1.el9"
                 return subprocess.CompletedProcess(argv, 0, "", "")
             out = "".join(f"{n} x86_64 {installed[n]}\n" if n in installed else f"package {n} is not installed\n"
                           for n in argv[4:])
             return subprocess.CompletedProcess(argv, 0, out, "")
-        saved = (rpms.proc.run, getattr(rpms.os, "uname", None))
+        saved = (rpms.proc.run, getattr(rpms.os, "uname", None), rpms.proc.stream)
         try:
             rpms.proc.run = fake_run
+            rpms.proc.stream = lambda argv, on_line, timeout=30, unbuffered_python=False: fake_run(argv).returncode
             rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-1.el9.x86_64"})()
             want = cfg["host_packages"]
             st = rpms.status([], want)
             self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
             r = rpms.upgrade([], want)
             dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
-            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "-q", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"]])
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"]])
             self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
             self.assertEqual(rpms.status([], want)["missing"], [])
             self.assertEqual(rpms.upgrade([], want)["installed"], [])    # nothing left: dnf not run again
             self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)
             self.assertEqual(rpms.status([])["missing"], [])               # older consoles: no install list
         finally:
-            rpms.proc.run = saved[0]
+            rpms.proc.run, rpms.proc.stream = saved[0], saved[2]
             if saved[1] is None:
                 del rpms.os.uname
             else:
@@ -2012,6 +2014,93 @@ class Migration14(unittest.TestCase):
             rm._package({**pkg, "disks": [{"target": "../../etc", "format": "qcow2"}]})
         with self.assertRaises(v.ValidationError):
             rm._package({**pkg, "xml": "<domain"})
+
+
+class RpmProgress(unittest.TestCase):
+    """The update progress bar reads dnf's own output while the Rocky Linux packages install."""
+
+    DNF = """Rocky Linux 9 - BaseOS                          2.1 MB/s | 2.4 MB     00:01
+Dependencies resolved.
+Transaction Summary
+Upgrade  2 Packages
+Total download size: 3.1 M
+Downloading Packages:
+(1/2): libcurl-7.76.1-44.el9_9.1.x86_64.rpm     1.5 MB/s | 284 kB     00:00
+(2/2): kernel-core-5.14.0-741.29.1.el9_9.x86_64  12 MB/s |  20 MB     00:01
+Running transaction check
+Running transaction
+  Preparing        :                                                        1/1
+  Upgrading        : libcurl-7.76.1-44.el9_9.1.x86_64                       1/4
+  Upgrading        : kernel-core-5.14.0-741.29.1.el9_9.x86_64               2/4
+  Running scriptlet: kernel-core-5.14.0-741.29.1.el9_9.x86_64               2/4
+  Cleanup          : libcurl-7.76.1-44.el9_9.x86_64                         3/4
+  Cleanup          : kernel-core-5.14.0-741.28.1.el9_9.x86_64               4/4
+  Verifying        : libcurl-7.76.1-44.el9_9.1.x86_64                       1/4
+  Verifying        : kernel-core-5.14.0-741.29.1.el9_9.x86_64               4/4
+Complete!"""
+
+    def test_tracker_follows_dnf(self):
+        from lsxve.host import rpms
+        t = rpms._Tracker(1)
+        seen = []
+        for line in self.DNF.splitlines():
+            t.line(line)
+            seen.append((rpms.progress()["percent"], rpms.progress()["phase"]))
+        pcts = [p for p, _ in seen]
+        self.assertEqual(pcts, sorted(pcts))                      # never goes back
+        self.assertIn((25, "downloading"), seen)                  # 1 of 2 downloaded: 5 + 40/2
+        self.assertIn((45, "downloading"), seen)
+        self.assertIn((56, "installing"), seen)                   # 1 of 4 transaction steps
+        self.assertEqual(seen[-2], (99, "verifying"))             # 100 only when dnf has finished
+        p = rpms.progress()
+        self.assertEqual((p["done"], p["total"]), (4, 4))
+
+    def test_two_runs_share_the_bar(self):
+        from lsxve.host import rpms
+        t = rpms._Tracker(2)                                      # dnf install, then dnf upgrade
+        t.line("(2/2): htop-3.3.0-1.el9.x86_64.rpm  1 MB/s | 100 kB  00:00")
+        self.assertEqual(rpms.progress()["percent"], 22)          # 45 % of the first half
+        t.run += 1
+        t.line("  Verifying        : x-1-1.el9.x86_64        3/3")
+        self.assertEqual(rpms.progress()["percent"], 99)
+
+    def test_upgrade_uses_streamed_dnf(self):
+        from lsxve.host import rpms
+        calls = []
+
+        def fake_stream(argv, on_line, timeout, unbuffered_python):
+            calls.append((argv, unbuffered_python))
+            for line in self.DNF.splitlines():
+                on_line(line)
+            return 0
+        st = {"pending": [{"name": "libcurl", "arch": "x86_64", "evr": "7.76.1-44.el9_9.1", "installed": "7.76.1-44.el9_9"}],
+              "count": 1, "missing": [], "kernel": None, "kernel_state": {"restart_needed": False}}
+        done = {**st, "pending": [], "count": 0}
+        with unittest.mock.patch.object(rpms.proc, "stream", fake_stream), \
+                unittest.mock.patch.object(rpms, "status", side_effect=[st, done]):
+            r = rpms.upgrade([], [])
+        self.assertEqual(r["upgraded"], 1)
+        self.assertEqual(calls[0][0][:3], ["/usr/bin/dnf", "-y", "--refresh"])
+        self.assertNotIn("-q", calls[0][0])
+        self.assertTrue(calls[0][1])
+        p = rpms.progress()
+        self.assertEqual((p["running"], p["percent"]), (False, 100))
+
+    def test_stream_lines_and_errors(self):
+        from lsxve.common import proc
+        exe = sys.executable
+        with unittest.mock.patch.object(proc, "ALLOWED", {exe}):
+            got = []
+            proc.stream([exe, "-c", "print('a'); print('b')"], got.append, timeout=30)
+            self.assertEqual(got, ["a", "b"])
+            with self.assertRaises(proc.CommandError) as cm:
+                proc.stream([exe, "-c", "import sys; sys.stderr.write('boom'); sys.exit(3)"], got.append, timeout=30)
+            self.assertIn("boom", str(cm.exception))
+            with self.assertRaises(proc.CommandError) as cm:
+                proc.stream([exe, "-c", "import time; time.sleep(30)"], got.append, timeout=1)
+            self.assertIn("killed after", str(cm.exception))
+        with self.assertRaises(PermissionError):
+            proc.stream(["/bin/sh", "-c", "true"], got.append)
 
 
 if __name__ == "__main__":

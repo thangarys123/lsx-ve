@@ -86,6 +86,7 @@ OPS = {
     "host.update_finish": updater.finish,
     "host.rpm_status": rpms.status,
     "host.rpm_upgrade": rpms.upgrade,
+    "host.rpm_progress": rpms.progress,
     "ct.status": lxc.status,
     "ct.list": lxc.list_containers,
     "ct.get": lxc.get,
@@ -104,7 +105,7 @@ OPS = {
 FD_OPS = {"ct.console": lxc.open_console}
 READ_ONLY = {"ping", "network.bridge_status", "ct.status", "ct.list", "ct.get", "ct.images", "ct.snapshots",
              "vmio.read_ovf", "vmio.image_info", "host.get_syslog", "host.get_snmp", "host.get_power_policy",
-             "host.get_lockdown", "host.support_info", "host.rpm_status"}
+             "host.get_lockdown", "host.support_info", "host.rpm_status", "host.rpm_progress"}
 # long-running file work on unique (O_EXCL) paths: logged, but not serialised behind host changes
 CONCURRENT = {"vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle",
               "host.rpm_upgrade"}   # dnf has its own lock; a long download must not block every other host operation

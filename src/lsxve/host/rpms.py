@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 from typing import Dict, List, Optional, Tuple
 
 from ..common import proc
@@ -164,6 +165,59 @@ def status(rpms: object = None, install: object = None) -> dict:
             "kernel": kernel["evr"] if kernel else None, "kernel_state": kernel_state()}
 
 
+# -- progress of a running upgrade (read by the API with host.rpm_progress while host.rpm_upgrade runs) ----
+# Within one dnf run: 0-5 repository metadata, 5-45 downloading ("(3/52): name.rpm ..."), 45-90 the
+# transaction ("  Upgrading : name  7/104", scriptlets and cleanup included), 90-100 verifying.
+RE_DL = re.compile(r"^\((\d+)/(\d+)\): ")
+RE_STEP = re.compile(r"^\s+([A-Z][A-Za-z ]*?)\s*: .*?(\d+)/(\d+)\s*$")
+_progress_lock = threading.Lock()
+_progress: dict = {"running": False, "percent": 0, "phase": "", "done": 0, "total": 0}
+
+
+class _Tracker:
+    """Turns dnf's output lines into a percentage over all dnf runs of one upgrade."""
+
+    def __init__(self, runs: int):
+        self.runs = max(1, runs)
+        self.run = 0
+        self.best = 0
+
+    def set(self, within: float, phase: str, done: int = 0, total: int = 0) -> None:
+        pct = int((self.run + max(0.0, min(1.0, within))) * 100 / self.runs)
+        with _progress_lock:
+            self.best = max(self.best, min(pct, 99))          # never goes back
+            _progress.update(running=True, percent=self.best, phase=phase, done=done, total=total)
+
+    def line(self, line: str) -> None:
+        m = RE_DL.match(line)
+        if m:
+            i, n = int(m.group(1)), int(m.group(2))
+            self.set(0.05 + 0.40 * i / max(1, n), "downloading", i, n)
+            return
+        m = RE_STEP.match(line)
+        if m:
+            word, i, n = m.group(1).strip(), int(m.group(2)), int(m.group(3))
+            if word == "Preparing":                          # "Preparing : 1/1" counts its own single step
+                return
+            if word == "Verifying":
+                self.set(0.90 + 0.10 * i / max(1, n), "verifying", i, n)
+            elif n > 0:
+                self.set(0.45 + 0.45 * i / n, "installing", i, n)
+
+
+def progress() -> dict:
+    """Progress of the running package upgrade: {"running", "percent" 0-100, "phase", "done", "total"}."""
+    with _progress_lock:
+        return dict(_progress)
+
+
+def _dnf(args: List[str], tracker: _Tracker) -> None:
+    tracker.set(0.0, "metadata")
+    # not -q: the download and transaction lines are what the progress is read from
+    proc.stream(["/usr/bin/dnf", "-y", "--refresh", *args], tracker.line, timeout=3600, unbuffered_python=True)
+    tracker.run += 1
+
+
 def upgrade(rpms: object = None, install: object = None) -> dict:
     """dnf install of the missing packages, then dnf upgrade of the outdated ones. Every missing package must
     then be installed. A package still older than the manifest after dnf is one the host's mirror has not
@@ -171,11 +225,16 @@ def upgrade(rpms: object = None, install: object = None) -> dict:
     reported as "waiting" and stays listed as an available update, instead of failing the whole update."""
     before = status(rpms, install)
     names = sorted({f"{p['name']}.{p['arch']}" for p in before["pending"]})
-    if before["missing"]:
-        # from the host's own Rocky Linux / EPEL repositories (signed); dnf is all-or-nothing
-        proc.run(["/usr/bin/dnf", "-y", "-q", "--refresh", "install", *before["missing"]], timeout=3600)
-    if names:
-        proc.run(["/usr/bin/dnf", "-y", "-q", "--refresh", "upgrade", *names], timeout=3600)
+    tracker = _Tracker(bool(before["missing"]) + bool(names))
+    try:
+        if before["missing"]:
+            # from the host's own Rocky Linux / EPEL repositories (signed); dnf is all-or-nothing
+            _dnf(["install", *before["missing"]], tracker)
+        if names:
+            _dnf(["upgrade", *names], tracker)
+    finally:
+        with _progress_lock:
+            _progress.update(running=False, percent=100, phase="done")
     if not names and not before["missing"]:
         return {"upgraded": 0, "installed": [], "kernel": None,
                 "reboot_required": before["kernel_state"]["restart_needed"], "kernel_state": before["kernel_state"]}

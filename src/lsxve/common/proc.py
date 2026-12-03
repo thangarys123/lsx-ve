@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import subprocess
-from typing import Optional, Sequence
+import tempfile
+import threading
+from typing import Callable, List, Optional, Sequence
 
 ALLOWED = {
     "/usr/bin/nmcli", "/usr/bin/hostnamectl", "/usr/bin/timedatectl", "/usr/bin/systemctl",
@@ -62,6 +64,59 @@ def run(argv: Sequence[str], timeout: float = 30, input_text: Optional[str] = No
     if check and cp.returncode not in ok_codes:
         raise CommandError(argv, cp.returncode, cp.stderr or cp.stdout)
     return cp
+
+
+def stream(argv: Sequence[str], on_line: Callable[[str], None], timeout: float = 30,
+           unbuffered_python: bool = False) -> int:
+    """Like run(), but hands every stdout line to on_line while the command runs (for progress).
+
+    stderr is collected and reported in CommandError. A command still running after ``timeout`` seconds
+    is killed. ``unbuffered_python`` sets PYTHONUNBUFFERED, so a Python program such as dnf writes its
+    lines as it goes instead of in 8 KiB blocks to a pipe. An exception from on_line is ignored: progress
+    must never break the command."""
+    if not argv or argv[0] not in ALLOWED:
+        raise PermissionError(f"command not allowed: {argv[0] if argv else '<empty>'}")
+    for a in argv:
+        if not isinstance(a, str) or "\x00" in a:
+            raise ValueError("invalid argument")
+    env = _env(None)
+    if unbuffered_python:
+        env["PYTHONUNBUFFERED"] = "1"
+    with tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(list(argv), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, env=env,
+                             shell=False, close_fds=True, text=True, errors="replace", bufsize=1)
+        timed_out = threading.Event()
+
+        def kill() -> None:
+            timed_out.set()
+            p.kill()
+
+        killer = threading.Timer(timeout, kill)
+        killer.daemon = True
+        killer.start()
+        tail: List[str] = []
+        try:
+            assert p.stdout is not None
+            for line in p.stdout:
+                line = line.rstrip("\r\n")
+                tail = (tail + [line])[-20:]
+                try:
+                    on_line(line)
+                except Exception:  # noqa: BLE001
+                    pass
+            code = p.wait()
+        finally:
+            killer.cancel()
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        err.seek(0)
+        stderr = err.read().decode("utf-8", "replace")
+    if timed_out.is_set():
+        stderr = (stderr + f"\nkilled after {int(timeout)} s").strip()
+    if code != 0:
+        raise CommandError(argv, code, stderr or "\n".join(tail))
+    return code
 
 
 def _env(extra: Optional[dict]) -> dict:

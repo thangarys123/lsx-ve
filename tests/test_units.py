@@ -2103,5 +2103,63 @@ Complete!"""
             proc.stream(["/bin/sh", "-c", "true"], got.append)
 
 
+class HttpBodyLeftOnConnection(unittest.TestCase):
+    """A request answered without reading its body must close the connection: the body bytes would otherwise
+    be read as the next request on it (a desync a cross-site page could use)."""
+
+    def _exchange(self, raw: bytes, max_body: int = 1024):
+        import asyncio
+        import tempfile as _tf
+        from pathlib import Path as _P
+        from lsxve.api import httpd
+        seen = []
+        router = httpd.Router()
+
+        async def echo(req):
+            seen.append(req.path)
+            return httpd.json_response({"ok": True})
+        router.add("POST", "/api/v1/echo", echo, auth=False, csrf=False, max_body=max_body)
+        router.add("GET", "/api/v1/probe", echo, auth=False, csrf=False)
+
+        async def before(req, route):
+            return None
+        srv_obj = httpd.HTTPServer(router, _P(_tf.mkdtemp()), before)
+
+        async def main():
+            srv = await asyncio.start_server(srv_obj.handle_connection, "127.0.0.1", 0)
+            port = srv.sockets[0].getsockname()[1]
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(raw)
+            await w.drain()
+            data = await asyncio.wait_for(r.read(), 10)      # until the server closes the connection
+            w.close()
+            srv.close()
+            await srv.wait_closed()
+            return data
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(main()), seen
+        finally:
+            loop.close()
+
+    def _post(self, path: bytes, body: bytes) -> bytes:
+        return (b"POST " + path + b" HTTP/1.1\r\nHost: x\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+    inner = b"GET /api/v1/probe HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+
+    def test_refused_bodies_close_the_connection(self):
+        for path, max_body in ((b"/api/v1/nope", 1024), (b"/index.html", 1024), (b"/api/v1/echo", 10)):
+            with self.subTest(path=path):
+                data, seen = self._exchange(self._post(path, self.inner), max_body)
+                self.assertEqual(data.count(b"HTTP/1.1 "), 1, data)
+                self.assertIn(b"Connection: close", data)
+                self.assertNotIn("/api/v1/probe", seen)
+
+    def test_read_body_keeps_the_connection(self):
+        data, seen = self._exchange(self._post(b"/api/v1/echo", b"{}") + self.inner)
+        self.assertEqual(data.count(b"HTTP/1.1 200"), 2, data)
+        self.assertEqual(seen, ["/api/v1/echo", "/api/v1/probe"])
+
+
 if __name__ == "__main__":
     unittest.main()

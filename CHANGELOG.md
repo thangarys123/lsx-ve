@@ -10,6 +10,21 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-04
+
+Update **1.4.4** (build 20261204-1357): the web server closes the connection after a request whose body it did not read.
+
+### Security
+- The API web server answered some requests without reading their body (an unknown API address, 404 / 405; a
+  body larger than allowed or sent to a web page, 413) and kept the connection open, so the body was read as the
+  next request on it. A page on another site could use this to give the next request of a logged-in browser an
+  answer of its choosing (client-side desync). The connection is now closed whenever a body was left unread.
+
+### Verified
+- Unit tests: a refused body is not read as a request and the connection closes; a read body keeps the connection
+  for the next request (106 unit tests). Checked against the dev API before the fix (the inner request ran).
+  **Not verified** on a host.
+
 ## [1.4.3] - 2026-12-03
 
 Update **1.4.3** (build 20261203-2132): the login page shows a honeycomb pattern.

@@ -341,6 +341,7 @@ class HTTPServer:
         started = time.monotonic()
         resp: Optional[Response] = None
         route = None
+        body_read = False
         try:
             if path.startswith("/api/"):
                 route, params, path_matched = self.router.match(req.method, path)
@@ -353,6 +354,7 @@ class HTTPServer:
                         raise HTTPError(413, "Request body too large")
                     if clen:
                         req.body = await asyncio.wait_for(reader.readexactly(clen), READ_TIMEOUT)
+                        body_read = True
                 elif clen > route.max_body:
                     raise HTTPError(413, "Upload too large")
                 early = await self.before(req, route)
@@ -393,6 +395,10 @@ class HTTPServer:
             LOG.exception("unhandled error on %s %s", method, path)
             resp = json_response({"error": {"code": "internal", "message": "Internal server error"}}, 500)
         if resp.chunks is not None:
+            keep_alive = False
+        if req.content_length and not body_read:
+            # a request answered without reading its body (404, 405, 413, a refused upload): the body bytes are
+            # still on the connection and would be read as the next request, so the connection is closed
             keep_alive = False
         await self._write_response(writer, req, resp, keep_alive)
         if path.startswith("/api/"):

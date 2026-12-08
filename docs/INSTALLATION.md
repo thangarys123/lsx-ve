@@ -10,6 +10,13 @@
   BIOS (CSM) mode, the boot menu shows "LSX-VE requires UEFI firmware" instead of starting the
   installer, and nothing is written to any disk.
 
+## Installation media
+
+Burn the ISO to a DVD, attach it as a virtual CD, or write it to a USB stick **as an image**: `dd`,
+balenaEtcher, Rufus in *DD image* mode, or copy it to a Ventoy stick. Rufus's default *ISO image* mode
+copies the files to a FAT stick under a different volume label, and the installer does not find its
+media there. The USB stick is never offered as an installation disk and nothing on it is formatted.
+
 ## Disk layout (fixed)
 
 Both installers write the same partition table to the chosen disk. Other disks are not touched.

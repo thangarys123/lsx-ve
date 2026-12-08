@@ -156,6 +156,12 @@ class DiskLayout(unittest.TestCase):
                                    "part biosboot --fstype=biosboot --onpart=sda5",
                                    "part / --fstype=ext4 --label=lsxve-root --onpart=sda6"])
         self.assertIn("ignoredisk --only-use=sda", ks)
+        # the USB stick with the installation media stays visible to Anaconda (else "Found no CD-ROM")
+        ks2 = ns["partitioning"]("sda", 100 * 1024 ** 3, True, ["sdb", "sda"])
+        self.assertEqual(ks2[0], "ignoredisk --only-use=sda,sdb")
+        self.assertTrue(all("sdb" not in l for l in ks2[1:]))     # nothing on the media disk is formatted
+        src = (ROOT / "installer" / "lsxve-setup.py").read_text(encoding="utf-8")
+        self.assertEqual(src.count("hardware_uefi(), media_disks())"), 2)   # GUI and text mode
         # nouveau off on the installed host (NVIDIA card next to integrated graphics took the console)
         self.assertIn('bootloader --timeout=5 --boot-drive=sda --append="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau"', ks)
         sf = ns["sfdisk_script"]("sda", 100 * 1024 ** 3, False)

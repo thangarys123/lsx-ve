@@ -10,6 +10,25 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.5] - 2026-12-08
+
+ISO **1.4.5**: the installer no longer crashes when it is started from a USB stick.
+
+### Fixed
+- Installing from a USB stick on real hardware crashed after **Begin Installation** with an anaconda exception in
+  `collect_language_requirements` (`dnf_base.sack.query()` on `langpacks-*`). The kickstart limits Anaconda to the
+  chosen disk (`ignoredisk --only-use=<disk>`), and Anaconda then hid every other disk, including the USB stick
+  with the installation media. It found no installation source ("Found no CD-ROM"), and because the
+  Installation Source spoke was hidden, this error was silent until the package installation started with an
+  empty package list. The disks of the installation media (USB stick, or the disk under a Ventoy /
+  device-mapper copy) now stay in `--only-use`; nothing on them is formatted. Installing from a CD/DVD drive or a
+  virtual CD in a VM was not affected.
+- The **Installation Source** spoke of the graphical installer is visible again. If the source cannot be set up,
+  Anaconda shows the error there and keeps Begin Installation disabled instead of crashing later.
+
+Verified: unit tests and the ISO structure check (`tests/verify_iso.py`), and the cause was traced in the Anaconda
+34.25 / blivet code of the Rocky Linux 9.9 install image. **Not** yet run on real hardware from a USB stick.
+
 ## [1.4.4] - 2026-12-04
 
 Update **1.4.4** (build 20261204-1357): the web server closes the connection after a request whose body it did not read.

@@ -347,11 +347,16 @@ def draw_status(ui: UI, st: dict) -> None:
         port = f", port {br['port']}" if br.get("port") else ""
         ui.put(y, 4, f"VM network: bridged ({br.get('bridge')}{port}) - VMs get addresses from the physical LAN",
                curses.color_pair(C_OK))
-    elif bs in ("failed", "skipped"):
-        ui.put(y, 4, f"VM network: not bridged - {br.get('reason', bs)}"[:w - 6] + "  (F2 to retry)",
+    elif bs in ("failed", "skipped", "down"):
+        ui.put(y, 4, f"VM network: not bridged - {br.get('reason', bs)}"[:w - 20] + "  (F2 to retry)",
                curses.color_pair(C_BAD))
     elif bs == "disabled":
         ui.put(y, 4, "VM network: bridging disabled in /etc/lsxve/lsxve.conf", D)
+    elif bs == "waiting":
+        ui.put(y, 4, f"VM network: waiting - {br.get('reason', 'no default route yet')}; retried every minute"[:w - 6],
+               curses.color_pair(C_WARN))
+    elif st["services"].get("lsxve-agent.service") != "active":
+        ui.put(y, 4, "VM network: not set up - lsxve-agent is not running", curses.color_pair(C_BAD))
     else:
         ui.put(y, 4, "VM network: setting up bridge...", curses.color_pair(C_WARN))
     y += 1

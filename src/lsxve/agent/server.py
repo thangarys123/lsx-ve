@@ -18,6 +18,7 @@ import socketserver
 import struct
 import sys
 import threading
+import time
 import traceback
 
 from .. import __version__
@@ -207,15 +208,24 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
 
 
-def _startup() -> None:
-    """Once per agent start: bridged management network first (VMs and containers attach to it), then
-    containers marked for autostart."""
+def _bridge(wait: float) -> dict:
     try:
         with _lock:
-            mgmtbridge.ensure()
+            return mgmtbridge.ensure(wait=wait)
     except Exception as e:  # noqa: BLE001 - never take the agent down
         LOG.error("bridged networking setup failed: %s", e)
+        return {}
+
+
+def _startup() -> None:
+    """Once per agent start: bridged management network first (VMs and containers attach to it), then
+    containers marked for autostart. Without a default route yet the bridge is tried again every minute
+    (without holding the operation lock in between) instead of only at the next start."""
+    st = _bridge(90)
     lxc.autostart_all()
+    while st.get("status") == "waiting":
+        time.sleep(60)
+        st = _bridge(5)
 
 
 def main() -> None:

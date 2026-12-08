@@ -33,14 +33,19 @@ function VmBridgeBanner({ st, onDone }: { st: any; onDone: () => void }) {
   if (st.status === "done" && st.bridge_present)
     return <div className="alert info"><Icon name="bridge" /><div>VMs and containers on the virtual network <b>default</b> are bridged to <span className="mono">{st.bridge}</span>{st.port ? <> (physical port <span className="mono">{st.port}</span>)</> : null} and get their addresses from the physical network. There is no NAT.</div></div>;
   if (st.status === "disabled") return null;
-  const failed = st.status === "failed" || st.status === "skipped";
+  const failed = st.status === "failed" || st.status === "skipped" || st.status === "down";
+  const waiting = st.status === "waiting";
   return (
     <div className={`alert ${failed ? "err" : "warn"}`}>
       <Icon name={failed ? "error" : "warn"} />
-      <div className="grow">{failed
+      <div className="grow">{st.status === "down"
+        ? <>Bridge <span className="mono">{st.bridge || "br0"}</span> is set up but not active: {st.reason}. VMs on network <b>default</b> have no connection until it is.</>
+        : failed
         ? <>The management interface could not be moved onto bridge <span className="mono">{st.bridge || "br0"}</span>: {st.reason}. VMs on network <b>default</b> have no connection until this works.</>
+        : waiting
+        ? <>Bridged VM network not set up yet: {st.reason}. The host tries again every minute.</>
         : <>Setting up the bridged VM network…</>}</div>
-      {failed && can("network.manage") && <Btn size="sm" icon="refresh" disabled={busy}
+      {(failed || waiting) && can("network.manage") && <Btn size="sm" icon="refresh" disabled={busy}
         onClick={() => run(() => api.post("/api/v1/network/host/vm-bridge/retry"), "Retrying — the connection drops for a few seconds").then(() => setTimeout(onDone, 15000))}>Retry</Btn>}
     </div>
   );

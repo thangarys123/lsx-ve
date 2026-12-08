@@ -19,6 +19,12 @@ Runs once inside lsxve-agent (root) at start-up:
 The result is recorded in /var/lib/lsxve/management-bridge.json so it is never
 retried in a loop. Set "management_bridge": "" in /etc/lsxve/lsxve.conf to
 disable it.
+
+Every outcome is recorded, so the consoles never show "setting up" for ever:
+"working" (an attempt is running), "waiting" (no default route yet: the agent
+tries again every minute), "done", "failed" or "skipped" (F2 / Retry). A "done"
+bridge that is not up after boot is brought up again and reported as "down"
+until it is.
 """
 from __future__ import annotations
 
@@ -36,6 +42,8 @@ STATE_FILE = config.STATE_DIR / "management-bridge.json"
 NMCLI = ops.NMCLI
 IP = "/usr/sbin/ip" if os.path.exists("/usr/sbin/ip") else "/usr/bin/ip"
 CHECKPOINT_SECONDS = 300
+STALE_WORKING = 900        # a "working" record older than this was interrupted (agent stopped mid-way)
+BOOT_GRACE = 180           # seconds after boot in which a missing "done" bridge still counts as starting
 
 
 def _read_state() -> dict:
@@ -140,21 +148,63 @@ def bond_port_args(bridge: str) -> List[str]:
             "ipv4.method", "disabled", "ipv6.method", "disabled"]
 
 
-def ensure(bridge: Optional[str] = None) -> dict:
-    """Convert the management interface to a bridge once. Returns the recorded state."""
+def _uptime() -> float:
+    try:
+        return float(open("/proc/uptime").read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 1e9
+
+
+def _bring_up(st: dict, wait: float = 60) -> dict:
+    """A bridge set up earlier: make sure it is active (after boot NetworkManager normally does this)."""
+    br = st.get("bridge") or "br0"
+    if is_bridge(br):
+        return st
+    LOG.warning("bridged networking: bridge %s is configured but not active - activating it", br)
+    proc.run([NMCLI, "connection", "up", br], timeout=120, check=False)
+    end = time.time() + wait
+    while not is_bridge(br) and time.time() < end:
+        time.sleep(2)
+    if is_bridge(br):
+        return st
+    LOG.error("bridged networking: bridge %s could not be activated", br)
+    return {**st, "status": "down", "reason": f"bridge {br} is configured but NetworkManager does not activate it"}
+
+
+def ensure(bridge: Optional[str] = None, wait: float = 90) -> dict:
+    """Convert the management interface to a bridge once. Returns the state (always recorded, except
+    "disabled" and a temporary "down")."""
     if bridge is None:
         bridge = config.load().get("management_bridge", "br0")
-    st = _read_state()
     if not bridge:
         return {"status": "disabled"}
-    if st.get("status") in ("done", "failed", "skipped"):
+    st = _read_state()
+    if st.get("status") in ("failed", "skipped"):
         return st
     if not proc.which(NMCLI):
-        return {"status": "unavailable"}
-    route = _default_route_dev(wait=90)
+        st = {"status": "skipped", "reason": "NetworkManager (nmcli) is not installed", "bridge": bridge}
+        _write_state(st)
+        return st
+    if st.get("status") == "done":
+        return _bring_up(st)
+    try:
+        return _convert(bridge, wait)
+    except Exception as e:  # noqa: BLE001 - before the switch-over: nothing was changed
+        LOG.error("bridged networking failed: %s", e)
+        st = {"status": "failed", "reason": f"unexpected error: {e}", "bridge": bridge}
+        _write_state(st)
+        return st
+
+
+def _convert(bridge: str, wait: float) -> dict:
+    _write_state({"status": "working", "bridge": bridge})
+    route = _default_route_dev(wait=wait)
     if not route:
-        LOG.warning("bridged networking: no default route yet - will try again at the next start")
-        return {"status": "waiting"}
+        LOG.warning("bridged networking: no default route yet - trying again in a minute")
+        st = {"status": "waiting", "bridge": bridge,
+              "reason": "the management network has no default route yet (cable, DHCP or gateway)"}
+        _write_state(st)
+        return st
     dev, gw = route["dev"], route.get("gateway")
     if is_bridge(dev):
         st = {"status": "done", "bridge": dev, "note": "management interface already is a bridge"}
@@ -233,16 +283,27 @@ def ensure(bridge: Optional[str] = None) -> dict:
 
 
 def status() -> dict:
+    """The recorded state as the consoles show it."""
+    if not config.load().get("management_bridge", "br0"):
+        return {"status": "disabled", "bridge_present": False}
     st = _read_state() or {"status": "pending"}
     br = st.get("bridge") or config.load().get("management_bridge", "br0")
     st["bridge_present"] = is_bridge(br) if br else False
+    if st["status"] == "done" and not st["bridge_present"] and _uptime() > BOOT_GRACE:
+        st.update(status="down", reason=f"bridge {br} is configured but not active")
+    elif st["status"] == "working" and time.time() - float(st.get("ts") or 0) > STALE_WORKING:
+        st.update(status="failed", reason="the last attempt did not finish (interrupted)")
     return st
 
 
 def retry() -> dict:
-    """Forget a failed/skipped attempt and try again now (F2 → Management network on the console)."""
+    """Try again now (F2 → Bridged VM network on the console, Retry in the web console): a bridge set
+    up earlier is activated again; otherwise the failed/skipped/waiting attempt is forgotten."""
+    st = _read_state()
+    if st.get("status") == "done":
+        return _bring_up(st, wait=90)
     try:
         STATE_FILE.unlink()
     except OSError:
         pass
-    return ensure()
+    return ensure(wait=30)

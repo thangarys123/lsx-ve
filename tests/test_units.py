@@ -532,6 +532,49 @@ class BridgedNetwork(unittest.TestCase):
         vl = mgmtbridge.port_args("br0", "ens33.10", {"type": "vlan", "vlan": {"parent": "ens33", "id": "10"}})
         self.assertEqual(vl[:10], ["connection", "add", "type", "vlan", "ifname", "ens33.10", "dev", "ens33", "id", "10"])
 
+    def test_bridge_state_never_stays_setting_up(self):
+        """Every outcome is recorded, so DCUI and the web console never show "setting up" for ever."""
+        import tempfile
+        from unittest import mock
+        from lsxve.host import mgmtbridge as mb
+        with tempfile.TemporaryDirectory() as d,                 mock.patch.object(mb, "STATE_FILE", Path(d) / "management-bridge.json"),                 mock.patch.object(mb.config, "load", return_value={"management_bridge": "br0"}),                 mock.patch.object(mb.proc, "which", return_value=True):
+            # no default route: "waiting" with a reason (the agent retries every minute)
+            with mock.patch.object(mb, "_default_route_dev", return_value=None):
+                st = mb.ensure(wait=0)
+            self.assertEqual(st["status"], "waiting")
+            self.assertEqual(mb.status()["status"], "waiting")
+            self.assertTrue(mb.status()["reason"])
+            # an error before the switch-over: "failed" (Retry offered), not an endless "pending"
+            with mock.patch.object(mb, "_default_route_dev", side_effect=OSError("boom")):
+                st = mb.ensure(wait=0)
+            self.assertEqual(st["status"], "failed")
+            self.assertIn("boom", mb.status()["reason"])
+            # nmcli missing: "skipped" and recorded
+            mb.STATE_FILE.unlink()
+            with mock.patch.object(mb.proc, "which", return_value=False):
+                self.assertEqual(mb.ensure()["status"], "skipped")
+            self.assertEqual(mb._read_state()["status"], "skipped")
+            # an interrupted attempt is reported as failed once it is stale
+            mb._write_state({"status": "working", "bridge": "br0"})
+            self.assertEqual(mb.status()["status"], "working")
+            st = json.loads(mb.STATE_FILE.read_text()); st["ts"] = 0
+            mb.STATE_FILE.write_text(json.dumps(st))
+            self.assertEqual(mb.status()["status"], "failed")
+            # a bridge set up earlier but not up after boot: activated again, never converted twice
+            mb._write_state({"status": "done", "bridge": "br0", "port": "eno1"})
+            calls = []
+            with mock.patch.object(mb, "is_bridge", return_value=False),                     mock.patch.object(mb.proc, "run", side_effect=lambda a, **k: calls.append(a)),                     mock.patch.object(mb, "_uptime", return_value=600),                     mock.patch.object(mb, "_convert") as conv,                     mock.patch.object(mb.time, "sleep"),                     mock.patch.object(mb.time, "time", side_effect=__import__("itertools").count(0, 30)):
+                st = mb.ensure(); mb.retry()
+                self.assertEqual(st["status"], "down")
+                self.assertEqual(mb.status()["status"], "down")
+                conv.assert_not_called()
+            self.assertIn([mb.NMCLI, "connection", "up", "br0"], calls)
+            self.assertEqual(mb._read_state()["status"], "done")          # record kept, not deleted
+            with mock.patch.object(mb, "is_bridge", return_value=False), mock.patch.object(mb, "_uptime", return_value=20):
+                self.assertEqual(mb.status()["status"], "done")              # just booted: still starting
+        src = (ROOT / "src/lsxve/agent/server.py").read_text()
+        self.assertIn('while st.get("status") == "waiting":', src)
+
     def test_default_network_is_bridged(self):
         xml = domxml.build_network({"name": "default", "mode": "bridge", "bridge": "br0"})
         self.assertIn('<forward mode="bridge"', xml)

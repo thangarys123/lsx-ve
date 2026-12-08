@@ -10,6 +10,27 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-08
+
+Update **1.4.6**: the bridged VM network no longer shows "setting up bridge" for ever after the host starts.
+
+### Fixed
+- After a start, DCUI ("VM network: setting up bridge...") and the web console (Networking: "Setting up the
+  bridged VM network…") could show the bridge as being set up for ever, with no Retry. Some outcomes were never
+  recorded: no default route within 90 seconds of the agent start (cable, DHCP or gateway not ready yet), a
+  missing `nmcli`, or an error before the switch-over. The agent then did not try again until its next start.
+  Every outcome is recorded now:
+  - **waiting**: no default route yet. The reason is shown, and the agent tries again every minute without
+    holding up other operations.
+  - **failed / skipped**: shown with the reason, with Retry (F2 on the console).
+  - an attempt that did not finish (agent stopped mid-way) is shown as failed after 15 minutes instead of
+    "setting up".
+- A bridge set up earlier that is not active after boot is activated again (`nmcli connection up br0`) and
+  shown as **down** with Retry until it is. It is never converted a second time.
+- DCUI says when lsxve-agent is not running instead of "setting up bridge".
+
+Verified: unit tests (states, retry, reactivation of a configured bridge). **Not** yet run on a real host.
+
 ## [1.4.5] - 2026-12-08
 
 ISO **1.4.5**: the installer no longer crashes when it is started from a USB stick.

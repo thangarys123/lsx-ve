@@ -1,0 +1,470 @@
+{
+  "product": "LSX-VE",
+  "version": "1.4.6",
+  "build": "20261208-2113",
+  "released": "2026-12-08",
+  "url": "https://github.com/thangarys123/lsx-ve",
+  "notes": "https://github.com/thangarys123/lsx-ve/blob/main/CHANGELOG.md",
+  "package": {
+    "url": "https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/lsx-ve-update-1.4.6.tar.gz",
+    "sha256": "84fc995f01779916c5827bacf61da90d6edfeff52a1ef4aaffc1976e62c9512d",
+    "size": 662054
+  },
+  "install": [
+    "htop",
+    "nload",
+    "nano",
+    "mc",
+    "net-tools",
+    "cifs-utils",
+    "rsyslog-gnutls"
+  ],
+  "rpms": [
+    {
+      "name": "cifs-utils",
+      "arch": "x86_64",
+      "evr": "7.7-2.el9_9.2"
+    },
+    {
+      "name": "container-selinux",
+      "arch": "noarch",
+      "evr": "4:2.250.0-1.el9"
+    },
+    {
+      "name": "curl",
+      "arch": "x86_64",
+      "evr": "7.76.1-44.el9_9.1"
+    },
+    {
+      "name": "dhcp-client",
+      "arch": "x86_64",
+      "evr": "12:4.4.2-22.b1.el9_9.1.rocky.0.1"
+    },
+    {
+      "name": "dhcp-common",
+      "arch": "noarch",
+      "evr": "12:4.4.2-22.b1.el9_9.1.rocky.0.1"
+    },
+    {
+      "name": "dhcp-server",
+      "arch": "x86_64",
+      "evr": "12:4.4.2-22.b1.el9_9.1.rocky.0.1"
+    },
+    {
+      "name": "epel-release",
+      "arch": "noarch",
+      "evr": "9-11.el9"
+    },
+    {
+      "name": "expat",
+      "arch": "x86_64",
+      "evr": "2.5.0-9.el9_9.8"
+    },
+    {
+      "name": "glib2",
+      "arch": "x86_64",
+      "evr": "2.68.4-29.el9_9.2"
+    },
+    {
+      "name": "iscsi-initiator-utils",
+      "arch": "x86_64",
+      "evr": "6.2.1.11-4.git4b3e853.el9_9.1"
+    },
+    {
+      "name": "iscsi-initiator-utils-iscsiuio",
+      "arch": "x86_64",
+      "evr": "6.2.1.11-4.git4b3e853.el9_9.1"
+    },
+    {
+      "name": "iwl100-firmware",
+      "arch": "noarch",
+      "evr": "39.31.5.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl1000-firmware",
+      "arch": "noarch",
+      "evr": "1:39.31.5.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl105-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl135-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl2000-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl2030-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl3160-firmware",
+      "arch": "noarch",
+      "evr": "1:25.30.13.0-164.1.el9_9"
+    },
+    {
+      "name": "iwl5000-firmware",
+      "arch": "noarch",
+      "evr": "8.83.5.1_1-164.1.el9_9"
+    },
+    {
+      "name": "iwl5150-firmware",
+      "arch": "noarch",
+      "evr": "8.24.2.2-164.1.el9_9"
+    },
+    {
+      "name": "iwl6000g2a-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl6000g2b-firmware",
+      "arch": "noarch",
+      "evr": "18.168.6.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl6050-firmware",
+      "arch": "noarch",
+      "evr": "41.28.5.1-164.1.el9_9"
+    },
+    {
+      "name": "iwl7260-firmware",
+      "arch": "noarch",
+      "evr": "1:25.30.13.0-164.1.el9_9"
+    },
+    {
+      "name": "json-glib",
+      "arch": "x86_64",
+      "evr": "1.6.6-1.el9_9.1"
+    },
+    {
+      "name": "kernel",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-core",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-modules",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-modules-core",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-modules-extra",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-tools",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "kernel-tools-libs",
+      "arch": "x86_64",
+      "evr": "5.14.0-741.32.1.el9_9"
+    },
+    {
+      "name": "libcurl",
+      "arch": "x86_64",
+      "evr": "7.76.1-44.el9_9.1"
+    },
+    {
+      "name": "libcurl-minimal",
+      "arch": "x86_64",
+      "evr": "7.76.1-44.el9_9.1"
+    },
+    {
+      "name": "libertas-sd8787-firmware",
+      "arch": "noarch",
+      "evr": "20261111-164.1.el9_9"
+    },
+    {
+      "name": "libmodulemd",
+      "arch": "x86_64",
+      "evr": "2.13.0-3.el9_9"
+    },
+    {
+      "name": "libzstd",
+      "arch": "x86_64",
+      "evr": "1.5.5-1.el9_9.1"
+    },
+    {
+      "name": "linux-firmware",
+      "arch": "noarch",
+      "evr": "20261111-164.1.el9_9"
+    },
+    {
+      "name": "linux-firmware-whence",
+      "arch": "noarch",
+      "evr": "20261111-164.1.el9_9"
+    },
+    {
+      "name": "mdadm",
+      "arch": "x86_64",
+      "evr": "4.4-4.el9_9.2"
+    },
+    {
+      "name": "mokutil",
+      "arch": "x86_64",
+      "evr": "2:0.7.2-6.el9_9"
+    },
+    {
+      "name": "netronome-firmware",
+      "arch": "noarch",
+      "evr": "20261111-164.1.el9_9"
+    },
+    {
+      "name": "openscap",
+      "arch": "x86_64",
+      "evr": "1:1.3.16-1.el9_9.rocky.0.1"
+    },
+    {
+      "name": "openscap-scanner",
+      "arch": "x86_64",
+      "evr": "1:1.3.16-1.el9_9.rocky.0.1"
+    },
+    {
+      "name": "openssh",
+      "arch": "x86_64",
+      "evr": "9.9p1-17.el9_9.rocky.0.1"
+    },
+    {
+      "name": "openssh-clients",
+      "arch": "x86_64",
+      "evr": "9.9p1-17.el9_9.rocky.0.1"
+    },
+    {
+      "name": "openssh-server",
+      "arch": "x86_64",
+      "evr": "9.9p1-17.el9_9.rocky.0.1"
+    },
+    {
+      "name": "podman",
+      "arch": "x86_64",
+      "evr": "6:5.8.5-5.el9_9"
+    },
+    {
+      "name": "python3",
+      "arch": "x86_64",
+      "evr": "3.9.25-17.el9_9.1"
+    },
+    {
+      "name": "python3-libs",
+      "arch": "x86_64",
+      "evr": "3.9.25-17.el9_9.1"
+    },
+    {
+      "name": "python3-urwid",
+      "arch": "x86_64",
+      "evr": "2.1.2-6.el9_9"
+    },
+    {
+      "name": "rsync",
+      "arch": "x86_64",
+      "evr": "3.2.7-4.el9_9"
+    },
+    {
+      "name": "sg3_utils",
+      "arch": "x86_64",
+      "evr": "1.47-12.el9_9.1"
+    },
+    {
+      "name": "sg3_utils-libs",
+      "arch": "x86_64",
+      "evr": "1.47-12.el9_9.1"
+    },
+    {
+      "name": "skopeo",
+      "arch": "x86_64",
+      "evr": "3:1.22.2-6.el9_9"
+    },
+    {
+      "name": "sqlite-libs",
+      "arch": "x86_64",
+      "evr": "3.34.1-12.el9_9"
+    }
+  ],
+  "iso": {
+    "file": "LSX-VE-1.4.6-x86_64.iso",
+    "version": "1.4.6"
+  },
+  "changes": [
+    {
+      "version": "1.4.4",
+      "build": "20261204-1357",
+      "text": "The web server closes the connection after a request whose body it did not read."
+    },
+    {
+      "version": "1.4.3",
+      "build": "20261203-2132",
+      "text": "The login page shows a honeycomb pattern."
+    },
+    {
+      "version": "1.4.2",
+      "build": "20261203-1613",
+      "text": "The update progress bar moves while the Rocky Linux packages install."
+    },
+    {
+      "version": "1.4.1",
+      "build": "20261203-1555",
+      "text": "A new login page for the host client."
+    },
+    {
+      "version": "1.4.0",
+      "build": "20261202-2216",
+      "text": "VMs move between hosts natively, powered off or live (while running), through the LSX-VE Management Console 1.2.0; the host summary shows the managing console and its address."
+    },
+    {
+      "version": "1.3.0",
+      "build": "20261202-0749",
+      "text": "Hosts can be managed by the LSX-VE Management Console (the vCenter Server of LSX-VE): Add host creates the account lsxmc with a token of its own; the host client shows which console manages it, and Manage > Security & SSH can disconnect it."
+    },
+    {
+      "version": "1.1.27",
+      "build": "20261201-0001",
+      "text": "VM sound in the web console."
+    },
+    {
+      "version": "1.1.26",
+      "build": "20261130-2344",
+      "text": "Update package for installed hosts."
+    },
+    {
+      "version": "1.1.25",
+      "build": "20261130-2340",
+      "text": "GPU passthrough, host CD/DVD drive, USB passthrough."
+    },
+    {
+      "version": "1.1.24",
+      "build": "20261130-2330",
+      "text": "Recent tasks scrolling."
+    },
+    {
+      "version": "1.1.23",
+      "build": "20261130-2329",
+      "text": "CPU chart."
+    },
+    {
+      "version": "1.1.22",
+      "build": "20261130-2326",
+      "text": "VM names with diacritics."
+    },
+    {
+      "version": "1.1.21",
+      "build": "20261130-2317",
+      "text": "VM fixes."
+    },
+    {
+      "version": "1.1.20",
+      "build": "20261129-2025",
+      "text": "The virtual cable of a network adapter can be unplugged and plugged in again while the VM runs (Edit settings, Connected): the change now starts from the adapter QEMU has (address, alias, vnet, bridge) and is applied to the running VM and to its configuration separately, instead of a rebuilt adapter that libvirt refused."
+    },
+    {
+      "version": "1.1.19",
+      "build": "20261129-2020",
+      "text": "Names of VMs, snapshots and containers say while you type what is not allowed (spaces, diacritics, other characters) and offer a corrected name to take over with one click, e.g. Muj-server-1 for M\u016fj server 1; notes say that any text including spaces and diacritics is fine; rebooting or shutting down the host asks only Yes or Cancel (no reason, no typing the host name)."
+    },
+    {
+      "version": "1.1.18",
+      "build": "20261129-1954",
+      "text": "Updates also install packages every host should have (build/packages.json host_packages: htop, nload, nano, mc, net-tools, cifs-utils) with dnf from the host's Rocky Linux and EPEL repositories, so hosts installed from an older ISO get them; Manage > Update lists them as new packages next to the package updates; cifs-utils is on the next ISO as well."
+    },
+    {
+      "version": "1.1.17",
+      "build": "20261129-1853",
+      "text": "New installer ISO; the installer and the installed host no longer load nouveau, so with integrated graphics plus an NVIDIA card (ThinkCentre M83: HD 4600 + GTX 1650) the graphical installer and the local console stay on the monitor of the integrated graphics instead of a grey screen, and the NVIDIA card stays free for passthrough; basic graphics mode is explained in the boot menu; the disk wipe touches only partitions of the chosen disk; text mode finds the installation media again if needed; verify_iso 0 failures."
+    },
+    {
+      "version": "1.1.16",
+      "build": "20261129-1830",
+      "text": "Manage > Update shows the release notes of an available update (What's new, every version since the installed one) and of the installed release, and the update history shows what changed with every installed LSX-VE update; the notes come from CHANGELOG.md through latest.json."
+    },
+    {
+      "version": "1.1.15",
+      "build": "20261129-1725",
+      "text": "The Host page shows the same CPU cores, memory breakdown and swap as Monitor > Performance (shared panels)."
+    },
+    {
+      "version": "1.1.14",
+      "build": "20261129-1607",
+      "text": "Monitor > Performance shows every CPU core (tile with load and history), memory as a stacked chart of used, buffers, cache and free with a table (total, used, buffers, cache, free, available, shared) and a swap chart."
+    },
+    {
+      "version": "1.1.13",
+      "build": "20261129-1535",
+      "text": "Manage > Update has a View update history row: installed LSX-VE releases and Rocky Linux updates (with kernel and packages), failed installs with their reason, kept in /var/lib/lsxve/update/history.json (older installs from the task log); the card text now says that Rocky Linux packages are updated too."
+    },
+    {
+      "version": "1.1.12",
+      "build": "20261129-1531",
+      "text": "A VM created with an installation ISO ejects it and puts the hard disk first in the boot order once the guest OS is installed (the guest restarts or shuts down by itself after running for 2+ minutes, or its guest agent connects); option in the Create VM wizard, on by default."
+    },
+    {
+      "version": "1.1.11",
+      "build": "20261129-1514",
+      "text": "The container console fills its window and follows every size change (window, full screen, fonts), and sends its size to the container's tty when it connects, so long lines no longer overwrite each other."
+    },
+    {
+      "version": "1.1.10",
+      "build": "20261129-1507",
+      "text": "Manage > Update also installs the Rocky Linux / EPEL updates of the ISO's packages (26 packages in this release, kernel 5.14.0-741.28.1.el9_9) with dnf from the host's own signed repositories; a new kernel shows Restart required (never restarts by itself)."
+    },
+    {
+      "version": "1.1.9",
+      "build": "20261129-1456",
+      "text": "The sync arrows on Manage > Update turn more slowly (3.5 s per turn instead of 1.4 s)."
+    },
+    {
+      "version": "1.1.8",
+      "build": "20261129-1357",
+      "text": "Version set to 1.1.8 (bump.py --set); Create VM asks for the creation type (new VM, or deploy from an OVF / OVA file picked on a datastore or uploaded); Storage > Datastore browser opens the first VM datastore instead of a datastore called \"default\"; updates that change boot-time files show \"Restart required\" with Restart now and Pending restart (the host never restarts on its own; build.py --reboot marks a release)."
+    },
+    {
+      "version": "1.0.14",
+      "build": "20261129-1351",
+      "text": "Update progress like a desktop OS update (Downloading - x%, Installing - x%, restarting; polled over HTTP so it also works without the live WebSocket), install in three agent steps (prepare, install, finish), no confirmation before Download and install, update checks read the manifest through the GitHub API (no 5-minute CDN delay)."
+    },
+    {
+      "version": "1.0.13",
+      "build": "20261129-1342",
+      "text": "Manage > Update fills the window, information cards under each other, redrawn sync arrows."
+    },
+    {
+      "version": "1.0.12",
+      "build": "20261129-1302",
+      "text": "Build.py --update-only."
+    },
+    {
+      "version": "1.0.8",
+      "build": "20261129-1018",
+      "text": "New installer ISO (LSX-VE-1.0.8-x86_64.iso)."
+    },
+    {
+      "version": "1.0.6",
+      "build": "20261129-0936",
+      "text": "New installer ISO (LSX-VE-1.0.6-x86_64.iso)."
+    },
+    {
+      "version": "1.0.5",
+      "build": "20261129-0138",
+      "text": "New installer ISO (LSX-VE-1.0.5-x86_64.iso)."
+    }
+  ]
+}

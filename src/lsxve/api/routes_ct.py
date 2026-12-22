@@ -7,14 +7,12 @@ operations (create, delete, clone, snapshots, power) run as tasks.
 """
 from __future__ import annotations
 
-import asyncio
-import json
-import os
 import struct
 import time
 
 from ..common import security, validate as v
 from ..ct import lxc
+from . import terminal
 from .context import Ctx, handler
 from .httpd import Request, Response, WebSocket, json_response
 
@@ -185,68 +183,10 @@ def register(ctx: Ctx) -> None:
             return
         import fcntl  # POSIX only; imported here so the API still loads in a non-Linux dev checkout
         import termios
-        os.set_blocking(fd, False)
-        loop = asyncio.get_running_loop()
-        q: asyncio.Queue = asyncio.Queue()
 
-        def readable():
-            try:
-                data = os.read(fd, 65536)
-            except BlockingIOError:
-                return
-            except OSError:
-                data = b""
-            if not data:
-                loop.remove_reader(fd)
-            q.put_nowait(data)
-        loop.add_reader(fd, readable)
-
-        async def pty_to_ws():
-            while True:
-                data = await q.get()
-                if not data:
-                    break
-                await ws.send_bytes(data)
-
-        async def ws_to_pty():
-            while True:
-                opcode, data = await ws.receive()
-                if opcode == 0x1:  # text frame: control message
-                    try:
-                        msg = json.loads(data)
-                    except ValueError:
-                        continue
-                    if isinstance(msg, dict) and msg.get("type") == "resize":
-                        try:
-                            c = v.integer(msg.get("cols"), "cols", 10, 1000)
-                            rw = v.integer(msg.get("rows"), "rows", 5, 500)
-                        except v.ValidationError:
-                            continue
-                        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rw, c, 0, 0))
-                    continue
-                view = memoryview(data)
-                while view:
-                    try:
-                        n = os.write(fd, view)
-                        view = view[n:]
-                    except BlockingIOError:
-                        await asyncio.sleep(0.01)
-
-        tasks = [asyncio.ensure_future(pty_to_ws()), asyncio.ensure_future(ws_to_pty())]
-        try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            for tk in tasks:
-                tk.cancel()
-            try:
-                loop.remove_reader(fd)
-            except (ValueError, OSError):
-                pass
-            os.close(fd)  # lxc-console sees the hang-up and exits
-            try:
-                await ws.close()
-            except Exception:  # noqa: BLE001
-                pass
+        def resize(c: int, rw: int) -> None:
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rw, c, 0, 0))
+        await terminal.bridge(ws, fd, resize)     # closes fd: lxc-console sees the hang-up and exits
 
     r.add("GET", "/api/v1/containers/status", status, "ct.view")
     r.add("GET", "/api/v1/containers/images", images, "ct.manage")

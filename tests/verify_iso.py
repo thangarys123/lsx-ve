@@ -210,7 +210,7 @@ def main(path: str) -> int:
 
     for f in ("/lsxve/install-lsxve.sh", "/lsxve/python/lsxve/api/app.py", "/lsxve/python/lsxve/dcui/main.py",
               "/lsxve/python/lsxve/core/init.py", "/lsxve/web/index.html", "/lsxve/packaging/systemd/lsxve-api.service",
-              "/lsxve/VERSION", "/lsxve/python/lsxve/ct/lxc.py", "/lsxve/python/lsxve/host/mgmtbridge.py", "/lsxve/python/lsxve/api/routes_ct.py",
+              "/lsxve/VERSION", "/lsxve/python/lsxve/ct/lxc.py", "/lsxve/python/lsxve/ct/docker.py", "/lsxve/python/lsxve/host/mgmtbridge.py", "/lsxve/python/lsxve/api/routes_ct.py", "/lsxve/python/lsxve/api/routes_docker.py",
               "/lsxve/packaging/systemd/lsxve-ct@.service", "/lsxve/packaging/systemd/lsxve-syslog-console.service",
               "/lsxve/packaging/systemd/lsxve-vm-autostart.service", "/lsxve/packaging/bin/lsxve-vm-autostart",
               "/lsxve/python/lsxve/api/alarms.py", "/lsxve/python/lsxve/api/routes_admin.py",

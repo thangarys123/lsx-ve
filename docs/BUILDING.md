@@ -95,6 +95,7 @@ LSXVE_DEV=1 LSXVE_DEV_ADMIN_PASSWORD='Dev-Passw0rd!' python -m lsxve.api.app   #
 cd web && npm run dev                                                           # http://localhost:5173 (proxies /api)
 python tests/smoke_api.py http://127.0.0.1:8443 admin 'Dev-Passw0rd!'
 python -m unittest tests/test_units.py
+python -m unittest tests/test_docker.py
 ```
 
 In development mode, state is kept in `./var` (override with `LSXVE_DEV_ROOT`). Features that

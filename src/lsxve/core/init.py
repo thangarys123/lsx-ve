@@ -64,7 +64,11 @@ def prepare_dirs() -> None:
         d.mkdir(parents=True, exist_ok=True)
         os.chmod(d, 0o755)
     if proc.which("/usr/sbin/restorecon"):
-        proc.run(["/usr/sbin/restorecon", "-R", "/lsxve", str(config.ETC_DIR), str(config.STATE_DIR),
+        # Podman labels its image layers itself, and there can be hundreds of thousands of files in them
+        from ..ct import docker
+        root = docker.graphroot()
+        skip = ["-e", root] if root.startswith("/lsxve/") and os.path.isdir(root) else []
+        proc.run(["/usr/sbin/restorecon", *skip, "-R", "/lsxve", str(config.ETC_DIR), str(config.STATE_DIR),
                   str(config.LOG_DIR)],
                  check=False, timeout=300)
 

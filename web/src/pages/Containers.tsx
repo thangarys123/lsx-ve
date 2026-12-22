@@ -98,7 +98,7 @@ export function ContainerList() {
   return (
     <div className="page">
       <div className="page-head">
-        <h1><Icon name="containers" size={20} /> Containers</h1>
+        <h1><Icon name="containers" size={20} /> LXC Containers</h1>
         <span className="meta">{rows.filter((r) => r.state === "running").length} running · {rows.length} total{st?.version ? ` · LXC ${st.version}` : ""}</span>
       </div>
       {st && !st.available && <div className="alert err"><Icon name="error" /><div>LXC is not installed on this host.</div></div>}
@@ -121,7 +121,7 @@ export function ContainerList() {
       <Panel flush>
         <DataTable rowKey={(r: Ct) => r.name} rows={rows} selected={sel} onSelect={setSel} filter={filter}
           onOpen={(r: Ct) => nav(`/containers/${enc(r.name)}`)}
-          empty={<div className="empty-state"><h3>No containers</h3>
+          empty={<div className="empty-state"><h3>No LXC containers</h3>
             {can("ct.manage") && st?.available && <Btn kind="primary" icon="plus" onClick={() => setDlg("create")}>Create a container</Btn>}</div>}
           cols={[
             { key: "name", label: "Name", sort: (r: Ct) => r.name.toLowerCase(), render: (r: Ct) => (
@@ -218,7 +218,7 @@ function CreateContainer({ status, onClose }: { status: any; onClose: () => void
   };
 
   return (
-    <Modal title="Create container" icon="container" size="wide" onClose={onClose}
+    <Modal title="Create LXC container" icon="container" size="wide" onClose={onClose}
       footer={<>
         {errs.length > 0 && <span className="small muted grow">{errs[0]}</span>}
         <Btn onClick={onClose}>Cancel</Btn>

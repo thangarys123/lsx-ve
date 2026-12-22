@@ -1239,8 +1239,9 @@ class Hypervisor:
             for x in cfg["disks"] + cfg["cdroms"]:
                 if x["path"]:
                     used.setdefault(x["path"], []).append(d.name())
-        from ..ct import lxc  # the LXC container directory may live inside a datastore
+        from ..ct import docker, lxc  # the container directories may live inside a datastore
         used.setdefault(lxc.lxcpath().rstrip("/"), []).append("LXC containers")
+        used.setdefault(docker.graphroot(), []).append("Docker containers")
         return used
 
     def clone_vm(self, uuid: str, new_name: str, as_template: bool, power_on: bool, username: str,

@@ -18,6 +18,7 @@ REQUIRED: Dict[str, str] = {
     # LXC containers: lxc-* tools, and the "download" template (lxc-download checks tar, xz, wget)
     **{t: "LXC containers" for t in ("lxc-create", "lxc-start", "lxc-stop", "lxc-info", "lxc-ls", "lxc-destroy",
                                       "lxc-copy", "lxc-snapshot", "lxc-freeze", "lxc-unfreeze", "lxc-console")},
+    "podman": "Docker containers", "conmon": "Docker containers", "crun": "Docker containers",
     "rsync": "lxc-copy and lxc-snapshot (container clones and snapshots copy the rootfs with rsync)",
     "tar": "lxc-download template, rootfs tarball import",
     "xz": "lxc-download template (rootfs.tar.xz), .tar.xz import",

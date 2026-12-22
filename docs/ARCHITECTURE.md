@@ -55,6 +55,23 @@ network `default` a `forward mode="bridge"` network on `br0`. LXC containers att
   the browser closes the fd, and `lxc-console` exits on the hang-up. The console is gated by a
   30 s one-time ticket, like the VM console.
 
+## Docker containers
+
+* `ct/docker.py` runs inside the agent and talks to Podman's Docker-compatible API on `/run/podman/podman.sock`
+  (root only). `podman.socket` starts Podman for a request and Podman ends when it is idle, so no daemon runs. Each
+  container has its own `conmon` process, so restarting the API or the agent does not stop containers.
+* The complete settings of a container are kept in its label (`LABEL` in `ct/docker.py`). Editing it, or updating its
+  image, renames the old container to `NAME-lsxve-old`, creates and starts the new one and then removes the old one.
+  On an error the old one is put back, also after a crash (`recover`, at the agent start).
+* On first use the agent moves Podman's storage to `/lsxve/datastores/datastore1/docker` (`graphroot` in
+  `/etc/containers/storage.conf`, with an SELinux equivalence to the stock directory), if datastore1 exists and Podman
+  was not used or configured before. It enables `podman-restart.service`, which starts containers with a restart policy
+  at boot and stops them at shutdown.
+* Containers use the network `lsxve` (a NAT bridge of netavark with name resolution); `br0` and the VM networks are not
+  changed.
+* The console is a shell started with `exec`. The agent hands the connection to the API as a file descriptor, like the
+  LXC console; `api/terminal.py` connects either of them to the WebSocket.
+
 ## Storage layout on an installed host
 
 ```
@@ -67,6 +84,7 @@ partition 5  600 MiB       /boot/efi (EFI system partition; UEFI only)
 partition 6  rest          / (label lsxve-root) - last, grows with sfdisk -N 6 + resize2fs
 /lsxve/datastores/datastore1   directory on root (marker .lsxve-datastore; libvirt pool "datastore1")
 /lsxve/datastores/datastore1/containers   LXC containers (lxc.lxcpath; /var/lib/lxc without datastore1)
+/lsxve/datastores/datastore1/docker   Docker images, volumes and containers (/var/lib/containers/storage without datastore1)
 /lsxve/iso                ISO library (libvirt pool "iso", SELinux virt_content_t)
 /var/lib/lsxve/lsxve.db   SQLite (users, roles, sessions, tasks, events, audit)
 /etc/lsxve/               lsxve.conf (JSON), tls/lsxve.{crt,key}

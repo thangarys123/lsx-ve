@@ -112,10 +112,27 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * Bind mounts ("mount points") only from directories under the datastore paths (/lsxve/datastores/,
   /lsxve/iso/, /srv/, /mnt/, /data/), applied at the next start; in unprivileged containers the files keep
   their host owner (shown as nobody unless it is in the mapped range).
-* No per-container CPU/memory charts, no device passthrough in the UI, no
-  OCI/Docker images (Podman is not included), no live migration.
+* No per-container CPU/memory charts, no device passthrough in the UI, no live migration. OCI/Docker images run
+  as Docker containers (next section), not as LXC containers.
 * Container processes run in the host's `unconfined_service_t` SELinux domain; LXC has no
   SELinux policy in Rocky Linux 9. Use unprivileged containers.
+
+## Docker containers
+
+* Not tested on a real host yet (see QA). The design follows Podman 5.8 from Rocky Linux 9; the containers run with
+  Podman, not with Docker, and there is no `docker` command and no `/var/run/docker.sock` on the host.
+* No Docker Compose, no building of images, no privileged containers, added capabilities or devices. Such containers
+  can be created with `podman` on the host; they appear as *external* and can be started, stopped and deleted.
+* Editing a container or updating its image replaces it. Files outside of its volumes and host directories are lost.
+* Published ports are reachable on every address of the host and are not filtered by the host firewall.
+* Containers get a private address behind NAT, or use the host's network. An own address on the LAN is not possible.
+* Host directories follow the rules of the LXC mount points. Containers that use them run without SELinux confinement.
+  Root in a container is root on the host with few capabilities (there is no user ID mapping): use trusted images.
+* Images and volumes can fill the datastore: there is no disk limit per container. A container's log is limited to 10 MiB.
+* Registry logins are not saved; an image from a private registry needs the login again for every update.
+* Containers with the restart policy *Always* or *Always, unless stopped* are started by Podman when the host starts,
+  also when the host is in maintenance mode.
+* The Management Console does not show Docker containers yet. No charts, snapshots, clones or migration.
 
 ## Storage
 

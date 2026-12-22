@@ -24,7 +24,7 @@ import traceback
 from .. import __version__
 from ..common import config, log, proc
 from ..common.validate import ValidationError
-from ..ct import lxc
+from ..ct import docker, lxc
 from ..host import hostcfg, mgmtbridge, migstate, ops, rpms, updater, vbios, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
@@ -101,15 +101,35 @@ OPS = {
     "ct.snapshot_create": lxc.snapshot_create,
     "ct.snapshot_restore": lxc.snapshot_restore,
     "ct.snapshot_delete": lxc.snapshot_delete,
+    "docker.status": docker.status,
+    "docker.list": docker.list_containers,
+    "docker.get": docker.get,
+    "docker.logs": docker.logs,
+    "docker.create": docker.create,
+    "docker.action": docker.action,
+    "docker.recreate": docker.recreate,
+    "docker.delete": docker.delete,
+    "docker.progress": docker.progress,
+    "docker.images": docker.images,
+    "docker.image_pull": docker.image_pull,
+    "docker.image_delete": docker.image_delete,
+    "docker.image_prune": docker.image_prune,
+    "docker.volumes": docker.volumes,
+    "docker.volume_delete": docker.volume_delete,
+    "docker.console_resize": docker.console_resize,
+    "docker.console_close": docker.console_close,
 }
 # operations whose result carries a file descriptor (sent with SCM_RIGHTS on the same message)
-FD_OPS = {"ct.console": lxc.open_console}
+FD_OPS = {"ct.console": lxc.open_console, "docker.console": docker.open_console}
 READ_ONLY = {"ping", "network.bridge_status", "ct.status", "ct.list", "ct.get", "ct.images", "ct.snapshots",
              "vmio.read_ovf", "vmio.image_info", "host.get_syslog", "host.get_snmp", "host.get_power_policy",
-             "host.get_lockdown", "host.support_info", "host.rpm_status", "host.rpm_progress"}
+             "host.get_lockdown", "host.support_info", "host.rpm_status", "host.rpm_progress",
+             "docker.status", "docker.list", "docker.get", "docker.logs", "docker.progress", "docker.images",
+             "docker.volumes", "docker.console_resize", "docker.console_close"}
 # long-running file work on unique (O_EXCL) paths: logged, but not serialised behind host changes
 CONCURRENT = {"vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle",
-              "host.rpm_upgrade"}   # dnf has its own lock; a long download must not block every other host operation
+              "host.rpm_upgrade",   # dnf has its own lock; a long download must not block every other host operation
+              "docker.image_pull", "docker.image_delete", "docker.image_prune", "docker.volume_delete"}   # Podman locks these itself
 # container operations run concurrently with each other (per-container work, possibly long downloads),
 # but never two at once for the same container
 _ct_locks: dict = {}
@@ -122,7 +142,8 @@ def _ct_lock(name) -> threading.Lock:
 
 # operations that change state are logged at info level with their (non-secret) args
 _SECRET_ARGS = {"password", "root_password", "community", "data_b64", "auth_password", "priv_password",
-                "chap_password", "smtp_password"}   # data_b64: a VBIOS file, kept out of the log
+                "chap_password", "smtp_password",   # data_b64: a VBIOS file, kept out of the log
+                "command", "env"}   # command and environment of Docker containers: often hold passwords
 _lock = threading.Lock()  # serialise mutating operations
 
 
@@ -175,10 +196,10 @@ class Handler(socketserver.StreamRequestHandler):
                 if op in CONCURRENT:
                     log.kv(LOG, 20, "operation", op=op, args=safe_args, uid=uid)
                     result = OPS[op](**args)
-                elif mutating and op.startswith("ct."):
+                elif mutating and op.startswith(("ct.", "docker.")):
                     log.kv(LOG, 20, "operation", op=op, args=safe_args, uid=uid)
                     target = args.get("name") or (args.get("spec") or {}).get("name", "")
-                    with _ct_lock(target):
+                    with _ct_lock(f"{op.split('.')[0]}:{target}"):   # LXC and Docker containers may share a name
                         result = OPS[op](**args)
                 elif mutating:
                     log.kv(LOG, 20, "operation", op=op, args=safe_args, uid=uid)
@@ -223,6 +244,7 @@ def _startup() -> None:
     (without holding the operation lock in between) instead of only at the next start."""
     st = _bridge(90)
     lxc.autostart_all()
+    docker.startup()     # Podman starts its containers itself (podman-restart.service)
     while st.get("status") == "waiting":
         time.sleep(60)
         st = _bridge(5)

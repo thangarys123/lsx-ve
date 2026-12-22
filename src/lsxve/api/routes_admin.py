@@ -38,9 +38,15 @@ def register(ctx: Ctx) -> None:
     # -- maintenance mode -------------------------------------------------
     def running_cts() -> list:
         try:
-            return [c for c in ctx.agent.call("ct.list", timeout=60) if c.get("state") in ("running", "frozen")]
+            out = [c for c in ctx.agent.call("ct.list", timeout=60) if c.get("state") in ("running", "frozen")]
         except Exception:  # noqa: BLE001  (LXC not installed / agent down: nothing to stop)
-            return []
+            out = []
+        try:
+            out += [{"name": c["name"], "state": c["state"], "docker": True}
+                    for c in ctx.agent.call("docker.list", timeout=60) if c.get("state") in ("running", "paused")]
+        except Exception:  # noqa: BLE001  (Podman not installed)
+            pass
+        return out
 
     @handler
     async def maint_get(req: Request) -> Response:
@@ -84,6 +90,10 @@ def register(ctx: Ctx) -> None:
             for i, ct in enumerate(cts):
                 tc.progress(int(90 * i / total), f"Shutting down container {ct['name']}")
                 try:
+                    if ct.get("docker"):
+                        ctx.agent.call("docker.action", timeout=400, name=ct["name"],
+                                       action="kill" if ct["state"] == "paused" else "stop")
+                        continue
                     ctx.agent.call("ct.action", timeout=180, name=ct["name"],
                                    action="stop" if ct["state"] == "frozen" else "shutdown")
                     st = ctx.agent.call("ct.get", timeout=60, name=ct["name"]).get("state")

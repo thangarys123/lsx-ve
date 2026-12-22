@@ -10,6 +10,36 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-22
+
+Update **1.5.0** (build 20261222-0228): Docker containers, next to the LXC containers.
+
+### Added
+- **Docker containers** (navigator: **Docker Containers**). They run with Podman from the Rocky Linux repositories, which
+  uses the same images as Docker; there is no Docker daemon. Existing hosts get the package with the next host update.
+  - Create a container from an image of Docker Hub or any other registry (optional registry login, used once and not
+    saved): command, environment variables, CPU and memory limits, restart policy, published ports, volumes and
+    directories of a datastore, NAT, host or no network. The download shows its progress in the task.
+  - Start, stop, restart, pause, kill, log, a shell in the container, and delete.
+  - Edit the settings, or update the container to the newest version of its image: the container is replaced by a new
+    one with the same volumes. If the new one does not start, the previous one is put back.
+  - Images (download, delete, delete unused) and volumes (list, delete).
+  - Images, volumes and containers are stored in `/lsxve/datastores/datastore1/docker`.
+- API: `/api/v1/docker/...`. The permissions are those of the LXC containers (`ct.*`). Environment variables and the
+  command of a container are shown only to users with `ct.manage`, and are kept out of the log.
+
+### Changed
+- The navigator entry **Containers** is now **LXC Containers**.
+- Maintenance mode also lists and stops running Docker containers.
+
+Not possible yet: Docker Compose, building images, privileged containers and devices, an own address on the LAN. See
+`docs/LIMITATIONS.md`.
+
+### Verified
+- Unit tests against a stand-in for Podman's API that follows the Podman 5.8 sources (`tests/test_docker.py`), the API
+  smoke test, and the web console in dev mode with the same stand-in. **Not** yet run with a real Podman on a real host:
+  package installation, the storage location with SELinux, networking and published ports, and the shell in a container.
+
 ## [1.4.6] - 2026-12-08
 
 Update **1.4.6**: the bridged VM network no longer shows "setting up bridge" for ever after the host starts.

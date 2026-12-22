@@ -1346,7 +1346,8 @@ class VersionAndUpdate(unittest.TestCase):
         from lsxve.common.validate import ValidationError
         from lsxve.host import rpms, update
         cfg = _json.loads((ROOT / "build/packages.json").read_text())
-        self.assertEqual(cfg["host_packages"], ["htop", "nload", "nano", "mc", "net-tools", "cifs-utils", "rsyslog-gnutls"])
+        self.assertEqual(cfg["host_packages"], ["htop", "nload", "nano", "mc", "net-tools", "cifs-utils", "rsyslog-gnutls",
+                                                "podman"])
         self.assertIn("cifs-utils", cfg["packages"])                        # on the next ISO as well
         with self.assertRaises(ValidationError):
             rpms.parse_names(["htop", "--setopt=x"])                      # never an option for dnf
@@ -1369,11 +1370,12 @@ class VersionAndUpdate(unittest.TestCase):
             rpms.os.uname = lambda: type("U", (), {"release": "5.14.0-1.el9.x86_64"})()
             want = cfg["host_packages"]
             st = rpms.status([], want)
-            self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
+            self.assertEqual(st["missing"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls", "podman"])
             r = rpms.upgrade([], want)
             dnf = [c for c in calls if c[0] == "/usr/bin/dnf"]
-            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"]])
-            self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls"])
+            self.assertEqual(dnf, [["/usr/bin/dnf", "-y", "--refresh", "install", "htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls",
+                                    "podman"]])
+            self.assertEqual(r["installed"], ["htop", "nload", "net-tools", "cifs-utils", "rsyslog-gnutls", "podman"])
             self.assertEqual(rpms.status([], want)["missing"], [])
             self.assertEqual(rpms.upgrade([], want)["installed"], [])    # nothing left: dnf not run again
             self.assertEqual(len([c for c in calls if c[0] == "/usr/bin/dnf"]), 1)

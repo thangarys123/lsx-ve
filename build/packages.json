@@ -67,6 +67,7 @@
     "lxc",
     "lxc-templates",
     "lxcfs",
+    "podman",
     "gnupg2",
     "wget",
     "epel-release",
@@ -94,7 +95,8 @@
     "mc",
     "net-tools",
     "cifs-utils",
-    "rsyslog-gnutls"
+    "rsyslog-gnutls",
+    "podman"
   ],
   "exclude": [
     "^cockpit",

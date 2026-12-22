@@ -78,7 +78,9 @@ if command -v semanage >/dev/null 2>&1; then
         semanage fcontext -m -t virt_content_t '/lsxve/iso(/.*)?'
     semanage fcontext -a -t virt_content_t '/usr/share/lsxve/guest-tools(/.*)?' 2>/dev/null || \
         semanage fcontext -m -t virt_content_t '/usr/share/lsxve/guest-tools(/.*)?'
-    restorecon -R /lsxve /usr/lib/lsxve /usr/libexec/lsxve /usr/share/lsxve /etc/lsxve 2>/dev/null || true
+    # not into the image layers of Docker containers: Podman labels them itself
+    dk=(); [ -d /lsxve/datastores/datastore1/docker ] && dk=(-e /lsxve/datastores/datastore1/docker)
+    restorecon "${dk[@]}" -R /lsxve /usr/lib/lsxve /usr/libexec/lsxve /usr/share/lsxve /etc/lsxve 2>/dev/null || true
     # the log partition's root is not owned by any package; label it var_log_t so rsyslog may write
     install -d -m 0750 /var/log/lsxve
     restorecon -R /var/log/lsxve 2>/dev/null || true

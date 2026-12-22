@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Container console: xterm.js <-> /api/v1/ct-console (WebSocket) <-> pty running lxc-console on the host.
+// Container console: xterm.js <-> WebSocket <-> pty running lxc-console on the host (/api/v1/ct-console), or a shell
+// started in a Docker container (/api/v1/docker-console).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Terminal } from "@xterm/xterm";
@@ -10,9 +11,10 @@ import { Logo } from "../icons";
 import { useSession } from "../session";
 import { Btn, Dropdown } from "../ui";
 
-export function CTConsolePage() {
+export function CTConsolePage({ docker }: { docker?: boolean }) {
   const { name = "" } = useParams();
   const { can } = useSession();
+  const base = `/api/v1/${docker ? "docker/containers" : "containers"}/${enc(name)}`;
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -75,7 +77,7 @@ export function CTConsolePage() {
     setStatus("Requesting console ticket…");
     const t = term.current!;
     try {
-      const tk = await api.post(`/api/v1/containers/${enc(name)}/console-ticket`);
+      const tk = await api.post(`${base}/console-ticket`);
       const proto = location.protocol === "https:" ? "wss" : "ws";
       const s = new WebSocket(`${proto}://${location.host}${tk.path}&cols=${t.cols}&rows=${t.rows}`);
       s.binaryType = "arraybuffer";
@@ -87,7 +89,8 @@ export function CTConsolePage() {
         fit.current?.fit();
         s.send(JSON.stringify({ type: "resize", cols: t.cols, rows: t.rows }));
         t.focus();
-        t.write("\r\n\x1b[2m[connected to the console of " + name + " — press Enter for a login prompt; Ctrl+a q detaches]\x1b[0m\r\n");
+        t.write(docker ? "\r\n\x1b[2m[shell in the container " + name + " — exit or close the window to leave]\x1b[0m\r\n"
+          : "\r\n\x1b[2m[connected to the console of " + name + " — press Enter for a login prompt; Ctrl+a q detaches]\x1b[0m\r\n");
       };
       s.onmessage = (ev) => {
         if (typeof ev.data === "string") t.write(ev.data);
@@ -102,11 +105,11 @@ export function CTConsolePage() {
     } catch (e: any) {
       setStatus(e.message);
     }
-  }, [name]);
+  }, [name, base, docker]);
 
   useEffect(() => { connect(); }, [connect]);
 
-  const power = (a: string) => api.post(`/api/v1/containers/${enc(name)}/power/${a}`).catch((e) => setStatus(e.message));
+  const power = (a: string) => api.post(`${base}/power/${a}`).catch((e) => setStatus(e.message));
   const send = (s: string) => ws.current?.readyState === WebSocket.OPEN && ws.current.send(new TextEncoder().encode(s));
   return (
     <div className="console-page">
@@ -125,9 +128,9 @@ export function CTConsolePage() {
         {can("ct.power") && (
           <Dropdown label="Power" icon="power" align="right" items={[
             { label: "Start", icon: "play", onClick: () => power("start").then(() => setTimeout(connect, 2500)) },
-            { label: "Shut down", icon: "power", onClick: () => power("shutdown") },
-            { label: "Restart", icon: "restart", onClick: () => power("reboot").then(() => setTimeout(connect, 4000)) },
-            { label: "Stop (kill)", icon: "stop", onClick: () => window.confirm("Kill all processes of the container immediately?") && power("stop") },
+            { label: "Shut down", icon: "power", onClick: () => power(docker ? "stop" : "shutdown") },
+            { label: "Restart", icon: "restart", onClick: () => power(docker ? "restart" : "reboot").then(() => setTimeout(connect, 4000)) },
+            { label: "Stop (kill)", icon: "stop", onClick: () => window.confirm("Kill all processes of the container immediately?") && power(docker ? "kill" : "stop") },
           ]} />
         )}
         <Btn size="sm" icon="refresh" onClick={connect}>Reconnect</Btn>

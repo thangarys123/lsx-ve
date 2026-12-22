@@ -16,7 +16,7 @@ from ..agent.client import AgentClient
 from ..common import config, db as dbm, log, security
 from ..host.metrics import HostSampler
 from ..hv import driver as hvdrv
-from . import (alarms, routes_admin, routes_ct, routes_host, routes_migration, routes_network, routes_security,
+from . import (alarms, routes_admin, routes_ct, routes_docker, routes_host, routes_migration, routes_network, routes_security,
                routes_storage, routes_vm, tls)
 from .auth import AuthService
 from .context import Ctx
@@ -234,6 +234,7 @@ async def amain() -> None:
     routes_migration.register(ctx)     # before routes_vm: /vms/{uuid}/migration is more specific
     routes_vm.register(ctx)
     routes_ct.register(ctx)
+    routes_docker.register(ctx)
     routes_storage.register(ctx)
     routes_network.register(ctx)
 

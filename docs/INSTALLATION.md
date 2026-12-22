@@ -152,9 +152,9 @@ self-signed, so the browser will warn on first use. Until the first web login th
 says which account to use. You can import your own certificate in
 **Host → Manage → Certificate**.
 
-## Containers (LXC)
+## LXC containers
 
-Open **Containers** in the navigator and click **Create container**:
+Open **LXC Containers** in the navigator and click **Create container**:
 
 * **Image server:** pick a distribution, release and variant from images.linuxcontainers.org.
   The host needs Internet access. **Rootfs archive:** upload a `.tar.*` root filesystem to the ISO
@@ -167,6 +167,14 @@ Open **Containers** in the navigator and click **Create container**:
 Then **Start** and **Console** (a terminal in a new window; leave with Ctrl+a q). Snapshots, restore
 and clone need the container stopped. On the host the containers are ordinary LXC containers:
 `lxc-ls -f`, `systemctl status lsxve-ct@NAME`.
+
+## Docker containers
+
+Open **Docker Containers** in the navigator and click **Create container**. Enter a name and an image (`nginx:1.27`
+from Docker Hub, or `ghcr.io/owner/name:tag`), publish the ports you need (for example host 8080 to container 80) and
+add a volume for every path whose data must survive an update. The host downloads the image, so it needs Internet
+access. **Log** shows the output of the container, **Console** opens a shell in it. On a host installed before Docker
+support, install Podman first with **Manage > Update**. On the host: `podman ps -a`, `podman logs NAME`.
 
 ## Local console (DCUI)
 

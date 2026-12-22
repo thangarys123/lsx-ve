@@ -8,6 +8,7 @@ const P: Record<string, string> = {
   vms: "M2 6h14v10H2zM6 20h6M8 3h14v10M9 16v4",
   container: "M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10M7.5 5l9 4",
   containers: "M2 9l6-3 6 3v7l-6 3-6-3zM2 9l6 3 6-3M8 12v7M10 4l6-3 6 3v7l-4 2",
+  docker: "M2.5 13.5h19L19 19.5H5zM5 9.5h4v4H5zM10 9.5h4v4h-4zM15 9.5h4v4h-4zM10 4.5h4v4h-4z",
   freeze: "M12 2v20M4 6l16 12M20 6L4 18M9 3l3 3 3-3M9 21l3-3 3 3",
   storage: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   network: "M12 3v6M5 21v-4h14v4M12 9v8M9 3h6v6H9zM2 21h6M16 21h6",

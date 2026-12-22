@@ -95,6 +95,18 @@ check("validation error", st == 422 and j["error"]["details"]["field"] == "name"
 st, j, _ = call("POST", "/api/v1/users", {"username": "operator1", "password": "Operat0r-pass", "role": "Operator",
                                           "must_change_password": False})
 check("create operator user", st in (201, 409), (st, j))
+for what, path, body, field in (
+        ("name", "/containers", {"name": "a b", "image": "nginx"}, "name"),
+        ("image", "/containers", {"name": "smoke", "image": "Not An Image"}, "image"),
+        ("reserved port", "/containers", {"name": "smoke", "image": "nginx", "ports": [{"host_port": 22, "container_port": 22}]}, "ports"),
+        ("unknown setting", "/containers", {"name": "smoke", "image": "nginx", "privileged": True}, "privileged"),
+        ("image to download", "/images", {"image": "http://x/y"}, "image")):
+    st, j, _ = call("POST", "/api/v1/docker" + path, body)
+    check(f"docker: bad {what} rejected", st == 422 and str(j["error"]["details"]["field"]).startswith(field), (st, j))
+st, j, _ = call("POST", "/api/v1/docker/containers/x/power/exec")
+check("docker: unknown power action rejected", st == 422, (st, j))
+st, j, _ = call("GET", "/api/v1/docker/containers")
+check("docker: list", (st == 200 and isinstance(j, list)) or st in (503, 500), (st, j))
 st, j, _ = call("GET", "/api/v1/roles")
 check("roles", st == 200 and any(x["name"] == "Administrator" for x in j["roles"]), j)
 st, j, _ = call("GET", "/api/v1/events?limit=5")
@@ -108,6 +120,17 @@ check("metrics", st == 200 and "samples" in j, j)
 
 # RBAC: the operator may not create users
 admin_cookie, admin_csrf = S.cookie, S.csrf
+S.cookie = S.csrf = ""
+st, j, r = call("POST", "/api/v1/auth/login", {"username": "operator1", "password": "Operat0r-pass"})
+if st == 200:
+    S.cookie, S.csrf = r.getheader("Set-Cookie").split(";")[0], j["csrf"]
+    st, j, _ = call("POST", "/api/v1/users", {"username": "x"})
+    check("operator may not create users", st == 403, (st, j))
+    for m, path, body in (("POST", "/containers", {"name": "smoke", "image": "nginx"}), ("PATCH", "/containers/smoke", {"cpus": 1}),
+                          ("DELETE", "/containers/smoke", None), ("POST", "/containers/smoke/pull", {}),
+                          ("POST", "/images", {"image": "nginx"}), ("POST", "/images/prune", {}), ("DELETE", "/volumes/smoke", None)):
+        st, j, _ = call(m, "/api/v1/docker" + path, body)
+        check(f"docker: operator may not {m} {path}", st == 403, (st, j))
 st, j, r = call("POST", "/api/v1/auth/login", {"username": "operator1", "password": "Operat0r-pass"}, cookie=False)
 if st == 200:
     S.cookie = r.getheader("Set-Cookie").split(";")[0]

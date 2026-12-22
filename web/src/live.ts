@@ -126,7 +126,7 @@ class LiveStore {
       const others = this.tasks.filter((t) => t.id !== data.id);
       this.tasks = [data, ...others].sort((a, b) => b.created - a.created).slice(0, 200);
       if (data.state === "success" && data.kind.startsWith("vm.")) this.vmVersion++;
-      if ((data.state === "success" || data.state === "error") && data.kind.startsWith("ct.")) this.ctVersion++;
+      if ((data.state === "success" || data.state === "error") && /^(ct|docker)\./.test(data.kind)) this.ctVersion++;
     } else if (type === "vm") {
       this.vmVersion++;
     } else if (type === "ct") {

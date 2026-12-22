@@ -19,6 +19,7 @@ import { NetworkingPage } from "./pages/Networking";
 import { ConsolePage } from "./pages/Console";
 import { CTConsolePage } from "./pages/CTConsole";
 import { ContainerDetail, ContainerList } from "./pages/Containers";
+import { DockerDetail, DockerPage } from "./pages/Docker";
 
 export function App() {
   const [state, setState] = useState<"loading" | "anon" | "auth">("loading");
@@ -75,6 +76,7 @@ export function App() {
       <Routes>
         <Route path="/console/:uuid" element={<ConsolePage />} />
         <Route path="/ct-console/:name" element={<CTConsolePage />} />
+        <Route path="/docker-console/:name" element={<CTConsolePage docker />} />
         <Route path="*" element={<Shell />} />
       </Routes>
     </SessionCtx.Provider>
@@ -104,6 +106,8 @@ function Shell() {
   const [vms, setVms] = useState<any[]>([]);
   const [cts, setCts] = useState<any[]>([]);
   const [ctOpen, setCtOpen] = useState(true);
+  const [dockers, setDockers] = useState<any[]>([]);
+  const [dockerOpen, setDockerOpen] = useState(true);
   const [pools, setPools] = useState<number | null>(null);
   const [nets, setNets] = useState<number | null>(null);
   const [vmOpen, setVmOpen] = useState(true);
@@ -130,7 +134,9 @@ function Shell() {
     if (can("vm.view")) api.get("/api/v1/vms").then(setVms).catch(() => setVms([]));
   }, [vmVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (can("ct.view")) api.get("/api/v1/containers").then(setCts).catch(() => setCts([]));
+    if (!can("ct.view")) return;
+    api.get("/api/v1/containers").then(setCts).catch(() => setCts([]));
+    api.get("/api/v1/docker/containers").then(setDockers).catch(() => setDockers([]));
   }, [ctVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (can("storage.view")) api.get("/api/v1/storage/datastores").then((p) => setPools(p.length)).catch(() => setPools(null));
@@ -213,13 +219,27 @@ function Shell() {
             <span className="twisty" onClick={(e) => { e.preventDefault(); setCtOpen(!ctOpen); }}>
               <Icon name={ctOpen ? "down" : "right"} size={11} />
             </span>
-            <Icon name="containers" /> <span className="label">Containers</span>
+            <Icon name="containers" /> <span className="label">LXC Containers</span>
             <span className="count">{cts.length}</span>
           </NavLink>
           {ctOpen && cts.map((c) => (
             <NavLink key={c.name} to={`/containers/${encodeURIComponent(c.name)}`} className={({ isActive }) => cls("item sub2", isActive && "active")} title={c.name}>
               <Icon name="container" size={13}
                 style={{ color: c.state === "running" ? "var(--ok)" : c.state === "frozen" ? "var(--paused)" : "var(--muted)" }} />
+              <span className="label" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
+            </NavLink>
+          ))}
+          <NavLink end to="/docker" className={({ isActive }) => cls("item", isActive && "active")}>
+            <span className="twisty" onClick={(e) => { e.preventDefault(); setDockerOpen(!dockerOpen); }}>
+              <Icon name={dockerOpen ? "down" : "right"} size={11} />
+            </span>
+            <Icon name="docker" /> <span className="label">Docker Containers</span>
+            <span className="count">{dockers.length}</span>
+          </NavLink>
+          {dockerOpen && dockers.map((c) => (
+            <NavLink key={c.name} to={`/docker/${encodeURIComponent(c.name)}`} className={({ isActive }) => cls("item sub2", isActive && "active")} title={c.name}>
+              <Icon name="docker" size={13}
+                style={{ color: c.state === "running" ? "var(--ok)" : c.state === "paused" ? "var(--paused)" : "var(--muted)" }} />
               <span className="label" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
             </NavLink>
           ))}
@@ -247,6 +267,8 @@ function Shell() {
           <Route path="/vms/:uuid" element={<VMDetail />} />
           <Route path="/containers" element={<ContainerList />} />
           <Route path="/containers/:name" element={<ContainerDetail />} />
+          <Route path="/docker" element={<DockerPage />} />
+          <Route path="/docker/:name" element={<DockerDetail />} />
           <Route path="/storage" element={<StoragePage />} />
           <Route path="/networking" element={<NetworkingPage />} />
           <Route path="*" element={<div className="page"><div className="empty-state"><h3>Page not found</h3></div></div>} />

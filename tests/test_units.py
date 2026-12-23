@@ -2212,5 +2212,116 @@ class HttpBodyLeftOnConnection(unittest.TestCase):
         self.assertEqual(seen, ["/api/v1/echo", "/api/v1/probe"])
 
 
+
+class UpdateChannel(unittest.TestCase):
+    """Release / beta (Manage > Update): which manifest is offered, and what stays on the host."""
+
+    def setUp(self):
+        import tempfile
+        from unittest import mock
+        import urllib.error
+        from lsxve.host import update
+        self.u = update
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg = {}
+        self.web = {update.UPDATE_URL: self.rel("5.0.0", "20261201-1000")}
+        self.asked = []
+
+        def fetch(url):
+            self.asked.append(url)
+            m = self.web.get(url)
+            if isinstance(m, Exception):
+                raise m
+            if m is None:
+                raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+            return m
+        for name, new in (("CHANNEL_FILE", Path(tmp.name) / "update-channel.json"), ("CACHE_FILE", Path(tmp.name) / "c.json"),
+                          ("INSTALL_FILE", Path(tmp.name) / "install.json"), ("HISTORY_FILE", Path(tmp.name) / "h.json"),
+                          ("__version__", "5.0.0"), ("__build__", "20261201-1000"), ("_fetch", fetch)):
+            p = mock.patch.object(update, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        d = update.is_newer.__defaults__                  # bound to the running version when the module was loaded
+        update.is_newer.__defaults__ = ("5.0.0", "20261201-1000")
+        self.addCleanup(setattr, update.is_newer, "__defaults__", d)
+        p = mock.patch.object(update.config, "load", lambda: self.cfg)
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def rel(version, build):
+        from lsxve import PRODUCT
+        return {"product": PRODUCT, "version": version, "build": build, "changes": [{"version": version, "build": build, "text": "New."}],
+                "package": {"url": f"https://x.example/lsx-ve-update-{version}.tar.gz", "sha256": "a" * 64, "size": 10}}
+
+    def test_release_channel_never_asks_for_betas(self):
+        self.web[self.u.BETA_URL] = self.rel("5.1.0", "20261210-1000")
+        st = self.u.check()
+        self.assertEqual((st["channel"], st["available"], self.asked), ("release", False, [self.u.UPDATE_URL]))
+
+    def test_beta_takes_the_newer_one(self):
+        self.u.set_channel("beta")
+        self.assertEqual(self.u.check()["latest"]["channel"], "release")         # no beta published: 404 is no error
+        self.assertIsNone(self.u.status()["error"])
+        self.web[self.u.BETA_URL] = self.rel("5.1.0", "20261210-1000")
+        st = self.u.check()
+        self.assertEqual((st["latest"]["version"], st["latest"]["channel"], st["installable"]), ("5.1.0", "beta", True))
+        self.web[self.u.UPDATE_URL] = self.rel("5.1.0", "20261212-1000")         # the final release: later build
+        self.assertEqual(self.u.check()["latest"]["channel"], "release")
+        self.web[self.u.BETA_URL] = self.rel("4.9.0", "20261220-1000")           # an old beta is never offered
+        self.assertEqual(self.u.check()["latest"]["build"], "20261212-1000")
+        self.web[self.u.BETA_URL] = OSError("timed out")                         # any other failure is shown
+        st = self.u.check()
+        self.assertEqual((st["error"], st["available"]), ("timed out", False))
+
+    def test_back_to_release_keeps_the_installed_beta(self):
+        self.u.set_channel("beta")
+        self.u.INSTALL_FILE.write_text(json.dumps({"version": "5.0.0", "build": "20261201-1000", "channel": "beta", "installed": 1}))
+        self.web[self.u.UPDATE_URL] = self.rel("4.8.0", "20261101-1000")
+        self.u.set_channel("release")
+        st = self.u.check()
+        self.assertEqual((st["channel"], st["available"], st["beta_installed"]), ("release", False, True))
+        self.web[self.u.UPDATE_URL] = self.rel("5.0.0", "20261203-1000")         # same version, later build
+        st = self.u.check()
+        self.assertTrue(st["available"])
+        self.assertEqual([c["version"] for c in st["changes"]], ["5.0.0"])
+        self.web[self.u.UPDATE_URL] = self.rel("5.0.0", "20261201-1000")         # the beta itself was released
+        st = self.u.check()
+        self.assertEqual((st["available"], st["beta_installed"]), (False, False))
+
+    def test_own_source_has_no_channels(self):
+        self.u.set_channel("beta")
+        self.cfg["update_url"] = "https://mirror.example/latest.json"
+        self.assertEqual((self.u.channel(), self.u.channel_selectable()), ("release", False))
+        with self.assertRaises(self.u.UpdateError):
+            self.u.set_channel("beta")
+        self.cfg.clear()
+        with self.assertRaises(self.u.UpdateError):
+            self.u.set_channel("nightly")
+        self.u.CHANNEL_FILE.write_text("broken")
+        self.assertEqual(self.u.channel(), "release")
+
+    def test_publish_version_numbers(self):
+        sys.path.insert(0, str(ROOT / "build"))
+        import publish
+        publish.check_number("1.7.0", True)
+        publish.check_number("1.7.1", False)
+        for version, release in (("1.7.1", True), ("1.7.0", False)):
+            with self.assertRaises(SystemExit):
+                publish.check_number(version, release)
+
+    def test_publish_beta_manifest(self):
+        sys.path.insert(0, str(ROOT / "build"))
+        import manifest
+        import publish
+        m = dict(self.rel("5.1.0", "20261210-1000"))
+        m["package"] = dict(m["package"], url=f"{manifest.RAW}/lsx-ve-update-5.1.0.tar.gz")
+        b = publish.beta_manifest(m)
+        self.assertEqual(b["package"]["url"].rsplit("/", 1)[0], self.u.BETA_URL.rsplit("/", 1)[0])
+        self.assertEqual(self.u.parse_manifest(b)["package"]["file"], "lsx-ve-update-5.1.0.tar.gz")
+        self.assertEqual(m["package"]["url"].rsplit("/", 1)[0], manifest.RAW)      # the release manifest is not touched
+
+
 if __name__ == "__main__":
     unittest.main()

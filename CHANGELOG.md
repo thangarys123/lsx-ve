@@ -10,6 +10,24 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+Update **1.6.0** (build 20261223-0237): update channel Release or Beta on Manage > Update.
+
+### Added
+- **Update channel** on *Manage > Update*: **Release** (default) or **Beta**. With Beta the host also gets the versions
+  published for testing, and every release; betas are marked **Beta**. Going back to Release does not downgrade: an
+  installed beta stays until a newer release comes out. A host with its own `update_url` has no channels.
+- API: `PUT /api/v1/host/update/channel`.
+
+### Changed
+- `build/publish.py` publishes to the beta channel (branch `beta`); `--release` publishes a release. A release raises
+  the second number of the version, a beta the third.
+
+### Verified
+- Unit tests, the API smoke test, and the web UI in dev mode with a stand-in for GitHub: switching to Beta offers the
+  beta, switching back does not. **Not verified** on a real host, nor with a beta really published.
+
 ## [1.5.0] - 2026-12-22
 
 Update **1.5.0** (build 20261222-0228): Docker containers, next to the LXC containers.

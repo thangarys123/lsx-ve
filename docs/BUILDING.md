@@ -44,14 +44,18 @@ build/.venv/bin/python build/build.py --update-only           # dist/lsx-ve-upda
 #   hosts install them with dnf (build/rpmupdates.py lists them; --no-rpms leaves them out)
 #   --reboot: the release needs a host restart (hosts show "Restart required", never restart on their own)
 #   build/bump.py --set 1.1.8 then --no-bump: publish exactly that version
-build/.venv/bin/python build/publish.py --web ../lsx-ve-web   # releases branch on GitHub + web site copy
+build/.venv/bin/python build/publish.py                       # to the beta channel (branch "beta")
+build/.venv/bin/python build/publish.py --release --web ../lsx-ve-web   # as a release (+ web site copy)
 ```
 
-`publish.py` replaces the `releases` branch of `origin` with one commit holding `latest.json`, the
+`publish.py` replaces the `beta` branch of `origin` (with `--release`: the `releases` branch) with one commit holding `latest.json`, the
 package and a README. Hosts check
 `https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json` every day at 17:00
 (`update_url` in `/etc/lsxve/lsxve.conf` overrides it, `"off"` disables updates), and *Manage >
-Update* downloads, verifies and installs it. Re-running the build is incremental:
+Update* downloads, verifies and installs it.
+With the update channel *Beta* (*Manage > Update*) the host also reads the `beta` branch and takes the newer of the two. A
+release raises the second number of the version (`bump.py --minor`), a beta the third (`bump.py`); `publish.py` refuses
+anything else. To release a tested beta: `bump.py --minor`, build, `publish.py --release`. Re-running the build is incremental:
 the extraction is cached by source size and mtime, and RPMs are cached by checksum.
 
 Files and settings you will most often change:

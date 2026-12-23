@@ -123,17 +123,18 @@ async def update_loop(ctx: Ctx) -> None:
     then checks a few minutes after it starts. Nothing is installed automatically."""
     from ..host import update
     await asyncio.sleep(120)
-    announced = ""
+    announced = None
     while True:
         try:
             if update.due():
                 st = await ctx.run(update.check, None,
                                    lambda r, i=None: ctx.agent.call("host.rpm_status", timeout=120, rpms=r, install=i or []))
                 latest = st.get("latest") or {}
-                if st.get("available") and latest.get("version") != announced:
-                    announced = latest["version"]
+                if st.get("available") and (latest["version"], latest["build"]) != announced:
+                    announced = (latest["version"], latest["build"])
+                    beta = " (beta)" if latest.get("channel") == "beta" else ""
                     LOG.info("LSX-VE %s (build %s) is available", latest["version"], latest["build"])
-                    ctx.bus.event("info", "host", f"LSX-VE {latest['version']} is available "
+                    ctx.bus.event("info", "host", f"LSX-VE {latest['version']}{beta} is available "
                                                   "(Manage > Update)", "host", "host", "system")
         except Exception:  # pragma: no cover
             LOG.exception("update check failed")

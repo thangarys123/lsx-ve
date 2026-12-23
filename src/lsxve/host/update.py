@@ -3,7 +3,7 @@
 
 Every ISO build (build/build.py) also writes an update package (lsx-ve-update-<version>.tar.gz: the
 backend, the web console, systemd units and install-lsxve.sh) and the release manifest latest.json.
-build/publish.py pushes both to the ``releases`` branch of https://github.com/thangarys123/lsx-ve,
+build/publish.py pushes both to the ``releases`` branch (--release) of https://github.com/thangarys123/lsx-ve,
 so hosts read them from raw.githubusercontent.com:
 
     {"product": "LSX-VE", "version": "1.0.8", "build": "20261129-1530", "released": "2026-11-29",
@@ -12,7 +12,13 @@ so hosts read them from raw.githubusercontent.com:
                  "sha256": "<64 hex>", "size": 4194304}}
 
 Checking: lsxve-api checks every day at 17:00 host time (update_loop in api/app.py; a host that was
-off at 17:00 checks once it is up again) and *Check for updates* checks at once. "update_url" in
+off at 17:00 checks once it is up again) and *Check for updates* checks at once.
+The update channel (Manage > Update) is "release" or "beta". Betas are on the ``beta`` branch
+(build/publish.py; releases: --release). A host on the beta channel reads both branches and takes the newer one, so it
+gets every final release too; without a published beta it sees the releases only. Nothing is downgraded:
+back on the release channel, a beta stays until a newer release comes out.
+
+"update_url" in
 /etc/lsxve/lsxve.conf points somewhere else, "off" switches checking (and installing) off.
 
 Installing (*Download and install*, a task): lsxve-api downloads the package over HTTPS (certificate
@@ -40,6 +46,9 @@ from ..common import config
 REPO = "https://github.com/thangarys123/lsx-ve"
 # Default manifest address: the releases branch of the GitHub repository ("update_url" overrides, "off" disables)
 UPDATE_URL = "https://raw.githubusercontent.com/thangarys123/lsx-ve/releases/latest.json"
+BETA_URL = "https://raw.githubusercontent.com/thangarys123/lsx-ve/beta/latest.json"
+CHANNELS = ("release", "beta")
+CHANNEL_FILE = config.STATE_DIR / "update-channel.json"
 UPDATE_DIR = config.STATE_DIR / "update"
 CACHE_FILE = config.STATE_DIR / "update-check.json"
 INSTALL_FILE = UPDATE_DIR / "install.json"          # written by lsxve-agent after an install
@@ -70,6 +79,29 @@ def url() -> str:
 
 def enabled() -> bool:
     return bool(url())
+
+
+def channel_selectable() -> bool:
+    """The channels are branches of the GitHub repository: an own "update_url" has none."""
+    return url() == UPDATE_URL
+
+
+def channel() -> str:
+    c = _read_json(CHANNEL_FILE).get("channel")
+    return "beta" if c == "beta" and channel_selectable() else "release"
+
+
+def set_channel(name: str) -> None:
+    if name not in CHANNELS:
+        raise UpdateError("unknown update channel")
+    if not channel_selectable():
+        raise UpdateError('This host uses its own update source ("update_url"), which has no channels.')
+    tmp = CHANNEL_FILE.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps({"channel": name}))
+        os.replace(tmp, CHANNEL_FILE)
+    except OSError as e:
+        raise UpdateError(f"the update channel could not be saved: {e}") from None
 
 
 def _key(version: str, build: str) -> Tuple[Tuple[int, ...], str]:
@@ -103,6 +135,14 @@ def notes_between(changes: list, after: str, upto: str) -> list:
     """The notes of every release newer than `after` up to and including `upto` (newest first)."""
     v = lambda s: tuple(int(x) for x in s.split("."))
     return [c for c in changes if v(after) < v(c["version"]) <= v(upto)]
+
+
+def new_notes(latest: dict) -> list:
+    """What a release newer than the running one brings. A beta and its final release can have the same version
+    (told apart by the build): then the notes of that version."""
+    notes = latest.get("changes") or []
+    return notes_between(notes, __version__, latest["version"]) or \
+        [c for c in notes if c["version"] == latest["version"]]
 
 
 def parse_manifest(data: object) -> dict:
@@ -180,6 +220,20 @@ def _fetch(u: str) -> dict:
         except (UpdateError, OSError, ValueError):
             pass   # rate limit (60/h without a token) or API trouble: read the raw file instead
     return _fetch_one(u, "application/json")
+
+
+def _newest() -> dict:
+    """The newest release of this host's channel; "channel" says where it comes from."""
+    rel = dict(parse_manifest(_fetch(url())), channel="release")
+    if channel() != "beta":
+        return rel
+    try:
+        beta = dict(parse_manifest(_fetch(BETA_URL)), channel="beta")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        return rel                                       # no beta has been published
+    return beta if is_newer(beta["version"], beta["build"], rel["version"], rel["build"]) else rel
 
 
 def _fetch_one(u: str, accept: str) -> dict:
@@ -260,7 +314,8 @@ def status() -> dict:
           "source": url() or None, "repo": REPO, "schedule": f"daily at {CHECK_HOUR:02d}:00", "next_check": None,
           "last_install": _read_json(INSTALL_FILE) or None, "reboot_pending": False, "reboot_reasons": [],
           "rpm_updates": {"count": 0, "kernel": None, "pending": []}, "lsxve_available": False,
-          "changes": [], "current_notes": None}
+          "changes": [], "current_notes": None, "channel": channel(), "channel_selectable": channel_selectable(),
+          "beta_installed": False}
     # a restart is pending when the last install asked for one and the host has not booted since;
     # LSX-VE never restarts the host itself, the administrator does (Manage > Update > Restart now)
     # the newest install attempt failed (one task writes all its entries with one time): Manage > Update shows
@@ -281,6 +336,10 @@ def status() -> dict:
         st["reboot_reasons"] = [r for r in (li.get("reboot_reasons") or []) if isinstance(r, str)][:10]
         st["hostname"] = hardware.hostname()
     c = _read_cache()
+    # the running release came from the beta channel - unless the same build was released since
+    lt = c.get("latest") if isinstance(c.get("latest"), dict) else {}
+    st["beta_installed"] = li.get("channel") == "beta" and (li.get("version"), li.get("build")) == (__version__, __build__) \
+        and not (lt.get("channel") == "release" and (lt.get("version"), lt.get("build")) == (__version__, __build__))
     # a newer installed kernel than the running one (from the last package check): it runs after a restart
     ks = (c.get("rpm_state") or {}).get("kernel_state") or {}
     running = os.uname().release if hasattr(os, "uname") else ""     # no uname: development mode on Windows
@@ -305,7 +364,7 @@ def status() -> dict:
                              "error": rs.get("error")}
         st["lsxve_available"] = newer
         notes = latest.get("changes") or []
-        st["changes"] = notes_between(notes, __version__, latest["version"]) if newer else []   # what's new
+        st["changes"] = new_notes(latest) if newer else []   # what's new
         st["current_notes"] = next((c for c in notes if c["version"] == __version__), None)  # this release
         st["available"] = newer or bool(pend)
         st["installable"] = (newer and bool(latest.get("package"))) or bool(pend)
@@ -321,7 +380,7 @@ def check(now: Optional[float] = None, rpm_probe: Optional[Callable[..., dict]] 
         raise UpdateError('Updates are switched off on this host ("update_url": "off").')
     entry: dict = {"checked": now or time.time(), "latest": None, "error": None}
     try:
-        entry["latest"] = parse_manifest(_fetch(url()))
+        entry["latest"] = _newest()
     except (UpdateError, OSError, ValueError) as e:
         entry["error"] = str(e)[:300]
     if rpm_probe is not None:

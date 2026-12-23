@@ -389,11 +389,11 @@ export function DataTable<T>({ cols, rows, rowKey, selected, onSelect, onOpen, e
   );
 }
 
-export function Pill<T extends string>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
+export function Pill<T extends string>({ options, value, onChange, disabled, label }: { options: [T, string][]; value: T; onChange: (v: T) => void; disabled?: boolean; label?: string }) {
   return (
-    <div className="pill-select">
+    <div className="pill-select" role="group" aria-label={label}>
       {options.map(([k, l]) => (
-        <button key={k} className={cls(value === k && "on")} onClick={() => onChange(k)}>{l}</button>
+        <button key={k} type="button" className={cls(value === k && "on")} aria-pressed={value === k} disabled={disabled} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
   );

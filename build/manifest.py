@@ -7,7 +7,7 @@
 
 build.py calls package() and write() with every ISO build. The update package is the ISO's lsxve/
 payload without the guest tools ISO: python/lsxve, web/, packaging/, install-lsxve.sh, VERSION, all
-below one top folder "lsxve/". build/publish.py pushes package and manifest to the releases branch of
+below one top folder "lsxve/". build/publish.py pushes package and manifest to the releases (or beta) branch of
 the GitHub repository; hosts read https://raw.githubusercontent.com/<repo>/releases/latest.json
 (host/update.py) and download the package the manifest names, checked by size and SHA-256.
 """

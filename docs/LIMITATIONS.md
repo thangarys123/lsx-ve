@@ -160,7 +160,8 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 
 * x86-64 only.
 * `vim` is not installed (use `nano` or `mc`); `dnf install vim-enhanced` adds it back.
-* Updates: *Manage > Update* installs the LSX-VE software from the GitHub releases branch and the
+* Updates: *Manage > Update* installs the LSX-VE software from the GitHub releases branch (update
+  channel Beta: also from the beta branch) and the
   Rocky Linux / EPEL package updates the release names (kernel included) with `dnf` from the host's own
   Rocky Linux and EPEL repositories, so the host needs access to those mirrors. A new kernel runs after
   a restart, which only the administrator starts. Packages the ISO does not carry (added with

@@ -112,6 +112,20 @@ def register(ctx: Ctx) -> None:
         return json_response(st)
 
     @handler
+    async def update_channel(req: Request) -> Response:
+        """Release or beta; looks for the newest update of the chosen channel right away."""
+        b = req.json()
+        name = v.choice(b.get("channel") if isinstance(b, dict) else None, "channel", update.CHANNELS)
+        if not update.enabled():
+            raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
+        try:
+            await ctx.run(update.set_channel, name)
+        except update.UpdateError as e:
+            raise HTTPError(409, str(e), "update_channel")
+        ctx.audit(req, "host.update.channel", name)
+        return json_response(await ctx.run(update.check, None, rpm_probe))
+
+    @handler
     async def update_install(req: Request) -> Response:
         if not update.enabled():
             raise HTTPError(409, 'Updates are switched off on this host ("update_url": "off").')
@@ -130,6 +144,7 @@ def register(ctx: Ctx) -> None:
         n_rpm = int((st.get("rpm_updates") or {}).get("count") or 0)            # outdated Rocky / EPEL packages
         target = f"LSX-VE {ver}" if lsx else "Rocky Linux updates"
         pkg = latest.get("package")
+        beta = " (beta)" if latest.get("channel") == "beta" else ""
 
         # task progress = what Manage > Update shows like a desktop OS update: 0-35 downloading LSX-VE,
         # 35-94 installing (verify, Rocky Linux packages with dnf, LSX-VE), 94-100 restarting the
@@ -141,7 +156,7 @@ def register(ctx: Ctx) -> None:
                 return run_steps(tc, done)
             except Exception as e:
                 planned = ([{"kind": "rpm", "title": f"Rocky Linux updates: {n_rpm} package{'s' if n_rpm != 1 else ''}"}]
-                           if n_rpm and not any(d["kind"] == "rpm" for d in done) else []) +                           ([{"kind": "lsxve", "title": f"LSX-VE {ver}"}]
+                           if n_rpm and not any(d["kind"] == "rpm" for d in done) else []) +                           ([{"kind": "lsxve", "title": f"LSX-VE {ver}{beta}"}]
                            if lsx and not any(d["kind"] == "lsxve" for d in done) else [])
                 for d in planned:
                     d.update(ok=False, error=str(getattr(e, "message", e))[:300])
@@ -190,9 +205,9 @@ def register(ctx: Ctx) -> None:
                 tc.progress(75, f"Installing LSX-VE {ver}")
                 res.update(ctx.agent.call("host.update_install", timeout=1200, version=ver))
                 res["services_restart"] = True
-                done.append({"kind": "lsxve", "title": f"LSX-VE {ver}",
+                done.append({"kind": "lsxve", "title": f"LSX-VE {ver}{beta}",
                              "detail": f"build {latest['build']}, updated from {__version__} (build {__build__})",
-                             "changes": update.notes_between(latest.get("changes") or [], __version__, ver)})
+                             "changes": update.new_notes(latest)})
                 reasons += list(res.get("reboot_reasons") or [])
                 if latest.get("reboot"):              # the release itself asks for a restart (build.py --reboot)
                     reasons.append("the release asks for a restart")
@@ -205,6 +220,7 @@ def register(ctx: Ctx) -> None:
                 rec = update.status().get("last_install") or {}
                 if lsx:
                     rec = {k: res.get(k) for k in ("version", "build", "previous", "previous_build", "installed")}
+                    rec["channel"] = latest.get("channel") or "release"
                 rec.update(reboot_required=bool(reasons), reboot_reasons=reasons,
                            installed=rec.get("installed") or time.time())
                 try:
@@ -225,7 +241,7 @@ def register(ctx: Ctx) -> None:
             res.update(ctx.agent.call("host.update_finish", timeout=60, version=ver))   # restart in 4 s
             return res
 
-        what = (f"LSX-VE {ver}" if lsx else "") + (" and " if lsx and n_rpm else "") + \
+        what = (f"LSX-VE {ver}{beta}" if lsx else "") + (" and " if lsx and n_rpm else "") + \
             (f"{n_rpm} Rocky Linux update{'s' if n_rpm != 1 else ''}" if n_rpm else "")
         ctx.audit(req, "host.update.install", ver, "submitted", rpms=n_rpm)
         t = ctx.tasks.submit("host.update", f"Install {what}", run, user, "host:update", target, "host")
@@ -316,6 +332,7 @@ def register(ctx: Ctx) -> None:
     r.add("GET", "/api/v1/host/summary", summary, "host.view")
     r.add("GET", "/api/v1/host/update", update_status, "host.view")
     r.add("POST", "/api/v1/host/update/check", update_check, "host.config")
+    r.add("PUT", "/api/v1/host/update/channel", update_channel, "host.config")
     r.add("POST", "/api/v1/host/update/install", update_install, "host.config")
     r.add("GET", "/api/v1/host/update/history", update_history, "host.view")
     r.add("GET", "/api/v1/host/hardware", hw, "host.view")

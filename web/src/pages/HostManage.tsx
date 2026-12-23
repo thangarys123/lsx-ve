@@ -7,7 +7,7 @@ import { useSession } from "../session";
 import { useLive } from "../live";
 import type { Task } from "../live";
 import { AutostartTab, LockdownPanels, LoggingTab, ManagementPanel, SupportTab } from "./HostAdmin";
-import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Tabs, useAction, useAsync } from "../ui";
+import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, Panel, Pill, Tabs, useAction, useAsync } from "../ui";
 import { ago, bytes, cls, ts } from "../util";
 import type { UpdateStatus } from "../App";
 
@@ -92,6 +92,7 @@ function UpdateTab() {
   const [polled, setPolled] = useState<Task | null>(null);
   const [restarting, setRestarting] = useState<string | null>(null);
   const [askReboot, setAskReboot] = useState(false);
+  const [askBeta, setAskBeta] = useState(false);
   const [rebooting, setRebooting] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   // what the running install covers (the status changes while it runs)
@@ -132,7 +133,7 @@ function UpdateTab() {
     if (restarting === null) return;
     const t = window.setInterval(() => {
       api.get<UpdateStatus>("/api/v1/host/update").then((st) => {
-        if (!restarting || st.version === restarting) window.location.reload();
+        if (!restarting || (st.version === restarting && (!task?.result?.build || st.build === task.result.build))) window.location.reload();
       }).catch(() => {});
     }, 3000);
     return () => window.clearInterval(t);
@@ -153,6 +154,9 @@ function UpdateTab() {
   const installing = !!task && (task.state === "running" || task.state === "queued");
   const failed = task?.state === "error";
   const check = () => run(() => api.post("/api/v1/host/update/check"), "Update check finished").then(reload);
+  // the host looks for the newest update of the chosen channel right away and answers with the new status
+  const setChannel = (channel: "release" | "beta") => run(() => api.put("/api/v1/host/update/channel", { channel }),
+    channel === "beta" ? "Beta updates are on" : "Release updates only").then(reload);
   // no confirmation: the button itself is the decision (the host keeps a copy and VMs keep running)
   const install = async () => {
     setPlan({ lsx: !!data.lsxve_available && !!data.latest?.package, rpm: data.rpm_updates?.count ?? 0, kernel: data.rpm_updates?.kernel ?? null });
@@ -278,6 +282,7 @@ function UpdateTab() {
               <span className="wu-item">
                 <Icon name="refresh" size={18} />
                 <span>LSX-VE {target} (build <span className="mono">{data.latest?.build ?? task?.result?.build ?? ""}</span>)
+                  {data.latest?.channel === "beta" && <> <span className="badge">Beta</span></>}
                   {data.latest?.released ? ` — released ${data.latest.released}` : ""}
                   {data.latest?.package ? <span className="muted nowrap"> · {bytes(data.latest.package.size)}</span> : null}
                   {updating && !rockyActive && task?.message && <div className="wu-sub">{task.message}</div>}
@@ -320,18 +325,39 @@ function UpdateTab() {
           onConfirm={reboot} onClose={() => setAskReboot(false)} />
       )}
 
+      {data.enabled && data.channel && (
+        <div className="wu-card wu-row">
+          <Icon name="refresh" size={20} />
+          <div className="wu-text"><b>Update channel</b>
+            <div className="wu-sub">{!data.channel_selectable ? "This host uses its own update source, which has no channels."
+              : data.channel === "beta" ? "Beta: new versions as soon as they are ready for testing, and every release."
+              : data.beta_installed ? "Release: finished versions only. The installed beta stays until a newer release comes out."
+              : "Release: finished versions only."}</div></div>
+          <Pill label="Update channel" options={[["release", "Release"], ["beta", "Beta"]]} value={data.channel}
+            disabled={!allowed || working || !data.channel_selectable}
+            onChange={(c) => { if (c !== data.channel) c === "beta" ? setAskBeta(true) : setChannel(c); }} />
+        </div>
+      )}
+      {askBeta && (
+        <Confirm title="Get beta updates?" confirmLabel="Use beta" cancelLabel="Cancel"
+          message={<>Beta versions are published for testing and can contain errors. Do not use them on a host you depend on.
+            You can go back to Release at any time, but an installed beta stays until a newer release comes out.</>}
+          onConfirm={() => setChannel("beta")} onClose={() => setAskBeta(false)} />
+      )}
+
       <div className="wu-section">More information</div>
       <div className="wu-info">
       <div className="wu-card wu-row">
         <Icon name="info" size={20} />
         <div className="wu-text"><b>Installed release</b><div className="wu-sub">LSX-VE {data.version}, build <span className="mono">{data.build}</span>
+          {data.beta_installed && <> <span className="badge">Beta</span></>}
           {data.last_install?.installed ? <> · updated {ts(data.last_install.installed)} from {data.last_install.previous}</> : null}</div>
           {data.current_notes && <ReleaseNotes notes={[data.current_notes]} title="What changed in this release" />}</div>
       </div>
       <div className="wu-card wu-row">
         <Icon name="globe" size={20} />
         <div className="wu-text"><b>Update source</b>
-          <div className="wu-sub">{data.enabled ? <>GitHub, checked {data.schedule ?? "daily at 17:00"} (HTTPS, certificate verified): <span className="mono">{data.source}</span></> :
+          <div className="wu-sub">{data.enabled ? <>GitHub, checked {data.schedule ?? "daily at 17:00"} (HTTPS, certificate verified): <span className="mono">{data.source}</span>{data.channel === "beta" ? <>, and its <span className="mono">beta</span> branch</> : null}</> :
             <>Switched off (<span className="mono">"update_url": "off"</span> in <span className="mono">/etc/lsxve/lsxve.conf</span>). Remove that line and restart lsxve-api to check GitHub every day at 17:00 again.</>}</div></div>
         <span className={cls("badge", data.enabled ? "green" : "")}>{data.enabled ? "On" : "Off"}</span>
       </div>

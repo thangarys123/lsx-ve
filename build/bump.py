@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Raise the LSX-VE version and build stamp in src/lsxve/__init__.py.
 
-    python build/bump.py            patch + 1, build = now   (1.0.1 -> 1.0.2, 20261129-1405)
-    python build/bump.py --minor    minor + 1, patch = 0      (1.0.7 -> 1.1.0)
+    python build/bump.py            a beta:    patch + 1, build = now   (1.0.1 -> 1.0.2, 20261129-1405)
+    python build/bump.py --minor    a release: minor + 1, patch = 0      (1.0.7 -> 1.1.0)
     python build/bump.py --major    major + 1                 (1.4.2 -> 2.0.0)
     python build/bump.py --show     print the current version and build only
     python build/bump.py --set 1.1.8   exactly this version (must be higher), build = now

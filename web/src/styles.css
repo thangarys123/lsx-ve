@@ -327,6 +327,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .pill-select { display: inline-flex; background: #0c1523; border: 1px solid var(--border-2); border-radius: var(--radius); }
 .pill-select button { background: none; border: 0; color: var(--text-2); padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
 .pill-select button.on { background: var(--accent-2); color: #fff; border-radius: 3px; }
+.pill-select button:disabled { cursor: default; opacity: .55; }
 .order-list li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 3px; margin-bottom: 4px; }
 .countdown { font-family: var(--mono); font-size: 16px; font-weight: 600; color: var(--warn); }
 
@@ -409,6 +410,8 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
 .wu-row { display: flex; align-items: center; gap: clamp(12px, 1.4cqi, 20px); padding: var(--wu-pad) calc(var(--wu-pad) + 4px); min-height: 64px; }
 .wu-row > svg { color: var(--text-2); flex: none; }
 .wu-row .wu-text { flex: 1; min-width: 0; }
+.wu-row > .pill-select { flex: none; }
+.wu-row > .pill-select button { padding: 6px 16px; }
 .wu-row .wu-text b { font-weight: 500; color: var(--text); }
 .wu-link { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .wu-link:hover { background: var(--panel-2); border-color: var(--border-2); }
@@ -455,7 +458,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
   .wu-progress { flex: 1 1 100%; }
   .wu-row { flex-wrap: wrap; }
   .wu-row .wu-text { flex-basis: calc(100% - 40px); }
-  .wu-row > .badge { margin-left: 36px; }
+  .wu-row > .badge, .wu-row > .pill-select { margin-left: 36px; }
 }
 
 /* narrow windows: the top bar drops its least important parts step by step (the user menu repeats

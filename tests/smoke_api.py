@@ -107,6 +107,31 @@ st, j, _ = call("POST", "/api/v1/docker/containers/x/power/exec")
 check("docker: unknown power action rejected", st == 422, (st, j))
 st, j, _ = call("GET", "/api/v1/docker/containers")
 check("docker: list", (st == 200 and isinstance(j, list)) or st in (503, 500), (st, j))
+# backup servers and backup jobs
+FP = "0" * 64
+GID = "11111111-2222-4333-8444-555555555555"
+REF = {"id": GID, "time": "20260101T000000Z", "server": 999999}
+st, j, _ = call("GET", "/api/v1/backup/servers")
+check("backup: servers", st == 200 and isinstance(j, list), (st, j))
+st, j, _ = call("GET", "/api/v1/backup/jobs")
+check("backup: jobs", st == 200 and isinstance(j, list), (st, j))
+st, j, _ = call("GET", "/api/v1/backup/active")
+check("backup: running transfers", st == 200, (st, j))
+for what, body in (("no key", {"name": "smoke"}), ("not a key", {"name": "smoke", "key": "http://x"}),
+                   ("name", {"name": "a b", "key": f"lbtp://t:s@127.0.0.1:1/d#{FP}"})):
+    st, j, _ = call("POST", "/api/v1/backup/servers", body)
+    check(f"backup: bad server rejected ({what})", st == 422, (st, j))
+st, j, _ = call("POST", "/api/v1/backup/servers", {"name": "smoke", "key": f"lbtp://t:s@127.0.0.1:1/d#{FP}"})
+check("backup: unreachable server is not added", st == 422 and "cannot connect" in j["error"]["message"], (st, j))
+st, j, _ = call("POST", "/api/v1/backup/jobs", {"name": "smoke", "server": 999999})
+check("backup: job without a server rejected", st in (404, 422), (st, j))
+st, j, _ = call("GET", "/api/v1/backup/servers/999999/backups")
+check("backup: unknown server", st == 404, (st, j))
+st, j, _ = call("POST", "/api/v1/backup/restore/vm", {**REF, "time": "../../etc/passwd"})
+check("backup: bad time of a backup rejected", st == 422, (st, j))
+st, j, _ = call("POST", "/api/v1/backup/restore/vm", REF)
+check("backup: restore from an unknown server", st == 404, (st, j))
+
 st, j, _ = call("GET", "/api/v1/roles")
 check("roles", st == 200 and any(x["name"] == "Administrator" for x in j["roles"]), j)
 st, j, _ = call("GET", "/api/v1/events?limit=5")
@@ -131,6 +156,10 @@ if st == 200:
                           ("POST", "/images", {"image": "nginx"}), ("POST", "/images/prune", {}), ("DELETE", "/volumes/smoke", None)):
         st, j, _ = call(m, "/api/v1/docker" + path, body)
         check(f"docker: operator may not {m} {path}", st == 403, (st, j))
+    for m, path, body in (("POST", "/servers", {}), ("DELETE", "/servers/1", None), ("POST", "/servers/1/delete", REF), ("POST", "/jobs", {}),
+                          ("POST", "/jobs/1/run", {}), ("POST", "/restore/vm", REF), ("POST", "/restore/ct", REF)):
+        st, j, _ = call(m, "/api/v1/backup" + path, body)
+        check(f"backup: operator may not {m} {path}", st == 403, (st, j))
 st, j, r = call("POST", "/api/v1/auth/login", {"username": "operator1", "password": "Operat0r-pass"}, cookie=False)
 if st == 200:
     S.cookie = r.getheader("Set-Cookie").split(";")[0]

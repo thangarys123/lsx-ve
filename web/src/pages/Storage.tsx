@@ -6,6 +6,7 @@ import { Icon } from "../icons";
 import { useSession } from "../session";
 import { Btn, Confirm, DataTable, ErrorBox, Field, Loading, Modal, NameField, Panel, Tabs, useAction, useAsync, useToast } from "../ui";
 import { bytes, pct } from "../util";
+import { BackupJobs, BackupServers, BackupsTab, KeyField, keyOk } from "./Backup";
 import { VMWizard } from "./VMWizard";
 
 export function StoragePage() {
@@ -14,24 +15,28 @@ export function StoragePage() {
   return (
     <div className="page">
       <div className="page-head"><h1><Icon name="storage" size={20} /> Storage</h1></div>
-      <Tabs tabs={[["datastores", "Datastores"], ["browser", "Datastore browser"], ["isos", "ISO library"], ["devices", "Devices"], ["filesystems", "File systems & LVM"]]}
+      <Tabs tabs={[["datastores", "Datastores"], ["browser", "Datastore browser"], ["isos", "ISO library"], ["devices", "Devices"], ["filesystems", "File systems & LVM"],
+        ["backups", "Backups"], ["backupjobs", "Backup jobs"]]}
         value={tab} onChange={(t) => setParams({ tab: t })} />
-      {tab === "datastores" && <Datastores onBrowse={(n) => setParams({ tab: "browser", ds: n })} />}
+      {tab === "datastores" && <Datastores onBrowse={(n) => setParams({ tab: "browser", ds: n })} onBackups={(id) => setParams({ tab: "backups", server: String(id) })} />}
       {tab === "browser" && <Browser initial={params.get("ds") ?? undefined} />}
       {tab === "isos" && <IsoLibrary />}
       {tab === "devices" && <Devices />}
       {tab === "filesystems" && <Filesystems />}
+      {tab === "backups" && <BackupsTab initial={params.get("server") ?? undefined} onServer={(id) => setParams({ tab: "backups", server: id })} />}
+      {tab === "backupjobs" && <BackupJobs />}
     </div>
   );
 }
 
 const TYPE_LABEL: Record<string, string> = { dir: "Local directory", netfs: "NFS", logical: "LVM volume group", iscsi: "iSCSI", disk: "Disk", fs: "File system" };
 
-function Datastores({ onBrowse }: { onBrowse: (n: string) => void }) {
+function Datastores({ onBrowse, onBackups }: { onBrowse: (n: string) => void; onBackups: (server: number) => void }) {
   const { can } = useSession();
   const { data, error, reload } = useAsync(() => api.get<any[]>("/api/v1/storage/datastores"));
   const [sel, setSel] = useState<string[]>([]);
   const [create, setCreate] = useState(false);
+  const [version, setVersion] = useState(0);
   const [remove, setRemove] = useState(false);
   const { run, busy } = useAction();
   const cur = data?.find((p) => p.name === sel[0]);
@@ -49,7 +54,7 @@ function Datastores({ onBrowse }: { onBrowse: (n: string) => void }) {
         <Btn icon="power" disabled={!m || !cur} onClick={() => act(cur?.autostart ? "autostart_off" : "autostart_on")}>{cur?.autostart ? "Disable autostart" : "Enable autostart"}</Btn>
         <Btn icon="trash" kind="danger" disabled={!m || !cur || cur.name === "default" || cur.is_iso_library} onClick={() => setRemove(true)}>Remove</Btn>
         <div className="grow" />
-        <Btn icon="refresh" onClick={reload}>Refresh</Btn>
+        <Btn icon="refresh" onClick={() => { reload(); setVersion((x) => x + 1); }}>Refresh</Btn>
       </div>
       <ErrorBox error={error} onRetry={reload} />
       <Panel flush>
@@ -69,7 +74,8 @@ function Datastores({ onBrowse }: { onBrowse: (n: string) => void }) {
             { key: "autostart", label: "Autostart", render: (r: any) => r.autostart ? "Yes" : "No" },
           ]} />
       </Panel>
-      {create && <NewDatastore onClose={() => { setCreate(false); setTimeout(reload, 1500); }} />}
+      <BackupServers version={version} onOpen={onBackups} />
+      {create && <NewDatastore onClose={() => { setCreate(false); setVersion((x) => x + 1); setTimeout(reload, 1500); }} />}
       {remove && cur && <Confirm danger title={`Remove datastore ${cur.name}`} confirmLabel="Remove" onClose={() => setRemove(false)}
         message="The datastore is unregistered from LSX-VE. Files on the underlying storage are NOT erased and can be re-added later. Datastores used by VMs cannot be removed."
         onConfirm={() => run(() => api.del(`/api/v1/storage/datastores/${enc(cur.name)}`), "Datastore removed").then(() => { setSel([]); reload(); })} />}
@@ -90,8 +96,14 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
   const [chap, setChap] = useState(false);
   const [chapUser, setChapUser] = useState("");
   const [chapPass, setChapPass] = useState("");
+  const [key, setKey] = useState("");
   const { run, busy } = useAction();
+  const bs = type === "lbtp";
   const submit = () => {
+    if (bs) {
+      run(() => api.post("/api/v1/backup/servers", { name, key: key.trim() }), "Backup server connected").then((r) => r && onClose());
+      return;
+    }
     const body: any = { type, name };
     if (type === "dir" || type === "netfs") body.path = path || `/lsxve/datastores/${name}`;
     if (type === "netfs") Object.assign(body, { host, export: exp });
@@ -102,7 +114,7 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal title="New datastore" icon="storage" size="mid" onClose={onClose}
-      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !name} onClick={submit}>Create</Btn></>}>
+      footer={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="primary" disabled={busy || !name || (bs && !keyOk(key))} onClick={submit}>{bs ? "Connect" : "Create"}</Btn></>}>
       <div className="form">
         <Field label="Type">
           <select value={type} onChange={(e) => setType(e.target.value)}>
@@ -110,10 +122,12 @@ function NewDatastore({ onClose }: { onClose: () => void }) {
             <option value="netfs">NFS share</option>
             <option value="iscsi">iSCSI target (LUNs exposed as raw volumes)</option>
             <option value="logical">Existing LVM volume group</option>
+            <option value="lbtp">Backup server (LSX-BS over LBTP)</option>
           </select>
         </Field>
-        <div className="small muted">To create a datastore on a blank physical disk, use Storage → Devices → "Create datastore on disk".</div>
-        <Field label="Datastore name"><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        {!bs && <div className="small muted">To create a datastore on a blank physical disk, use Storage → Devices → "Create datastore on disk".</div>}
+        <Field label={bs ? "Name" : "Datastore name"}><input type="text" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        {bs && <KeyField value={key} onChange={setKey} />}
         {(type === "dir" || type === "netfs") && (
           <Field label={type === "netfs" ? "Local mount point" : "Directory"} help="Must be under /lsxve/, /var/lib/libvirt/images, /srv/, /mnt/ or /data/">
             <input type="text" value={path} placeholder={`/lsxve/datastores/${name || "<name>"}`} onChange={(e) => setPath(e.target.value)} />

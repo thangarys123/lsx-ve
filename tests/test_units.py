@@ -285,11 +285,12 @@ class DomainXml(unittest.TestCase):
                 _media(bad, "cdrom")
         cd = domxml.build_cdrom("/dev/sr0", "sdb")
         self.assertEqual(cd.get("type"), "block")
-        self.assertEqual(cd.find("source").get("dev"), "/dev/sr0")
+        self.assertEqual(cd.find("source").get("dev"), "/dev/loop240")     # EL9's QEMU has no host_cdrom driver
+        self.assertEqual(domxml.cdrom_source(cd), "/dev/sr0")
         iso = domxml.cdrom_with_media(cd, "/lsxve/iso/a.iso")
         self.assertEqual((iso.get("type"), iso.find("source").get("file")), ("file", "/lsxve/iso/a.iso"))
         back = domxml.cdrom_with_media(iso, "/dev/sr1")
-        self.assertEqual((back.get("type"), back.find("source").get("dev"), back.find("target").get("dev")), ("block", "/dev/sr1", "sdb"))
+        self.assertEqual((back.get("type"), back.find("source").get("dev"), back.find("target").get("dev")), ("block", "/dev/loop241", "sdb"))
         self.assertIsNone(domxml.cdrom_with_media(back, None).find("source"))
 
         spec = validate_spec({"name": "gpu01", "os_type": "windows", "vcpus": 2, "memory_mib": 4096})
@@ -818,6 +819,186 @@ class Batch3(unittest.TestCase):
         self.assertIsInstance(hardware.is_laptop(), bool)
         self.assertIn(8 + 2, hardware.LAPTOP_CHASSIS)  # "Notebook"
 
+
+
+class VmStart(unittest.TestCase):
+    """VMs that could not be powered on: host CD/DVD drive (host_cdrom) and an adapter on "bridge default"."""
+
+    LIVE = ("<interface type='bridge'><mac address='52:54:00:aa:bb:cc'/>"
+            "<source network='default' portid='7e0c' bridge='br0'/><target dev='vnet0'/><model type='virtio'/></interface>")
+    SAVED = ("<interface type='network'><mac address='52:54:00:aa:bb:cc'/><source network='default'/>"
+             "<model type='virtio'/></interface>")
+
+    def test_running_vm_reports_its_virtual_network(self):
+        """libvirt shows an adapter on a bridged network as type=bridge while the VM runs."""
+        dom = domxml.parse_domain(f"<domain><name>w</name><devices>{self.LIVE}</devices></domain>")
+        self.assertEqual((dom["nics"][0]["type"], dom["nics"][0]["source"]), ("network", "default"))
+        for xml in (self.LIVE, self.SAVED):       # unplugging the cable must leave the connection alone
+            new = domxml.nic_with_changes(ET.fromstring(xml), "network", "default", False)
+            self.assertEqual(new.find("source").attrib, ET.fromstring(xml).find("source").attrib)
+            self.assertEqual(new.get("type"), ET.fromstring(xml).get("type"))
+        new = domxml.nic_with_changes(ET.fromstring(self.LIVE), "bridge", "br1", None)
+        self.assertEqual((new.get("type"), new.find("source").attrib), ("bridge", {"bridge": "br1"}))
+
+    def _nic(self, bridge):
+        return ET.fromstring("<domain><devices><interface type='bridge'><mac address='52:54:00:aa:bb:cc'/>"
+                             f"<source bridge='{bridge}'/></interface></devices></domain>")
+
+    def test_repair(self):
+        nets = {"default": "br0", "br7": "br7"}
+        root = self._nic("default")
+        self.assertEqual(len(domxml.repair_saved(root, nets, lambda d: False)), 1)
+        i = root.find("devices/interface")
+        self.assertEqual((i.get("type"), i.find("source").attrib), ("network", {"network": "default"}))
+        self.assertEqual(domxml.repair_saved(root, nets, lambda d: False), [])
+        # left alone: a real device, a bridge that is not up yet, a name nobody knows, a network's own bridge
+        for br, dev in (("default", True), ("br0", False), ("br9", False), ("br7", False)):
+            root = self._nic(br)
+            self.assertEqual(domxml.repair_saved(root, nets, lambda d: dev), [], br)
+            self.assertEqual(root.find("devices/interface").get("type"), "bridge")
+
+    def _start(self, xml, create=None, attach=None):
+        from lsxve.hv import start
+        log = []
+
+        class Dom:
+            def __init__(self):
+                self.xml = xml
+
+            def XMLDesc(self, flags):
+                assert flags == 3, "the saved definition with its VNC password"
+                return self.xml
+
+            def name(self):
+                return "Windows"
+
+            def UUIDString(self):
+                return "u1"
+
+            def create(self):
+                log.append("create")
+                if create:
+                    raise create
+
+        dom = Dom()
+
+        class Net:
+            def name(self):
+                return "default"
+
+            def XMLDesc(self, flags):
+                return "<network><name>default</name><forward mode='bridge'/><bridge name='br0'/></network>"
+
+        class Conn:
+            def listAllNetworks(self, flags):
+                return [Net()]
+
+            def defineXML(self, new):
+                log.append("define")
+                dom.xml = new
+
+            def lookupByUUIDString(self, u):
+                return dom
+        fake = unittest.mock.Mock(VIR_DOMAIN_XML_INACTIVE=2, VIR_DOMAIN_XML_SECURE=1)
+
+        def do_attach(d):
+            log.append(f"attach {d}")
+            if attach:
+                raise attach
+        with unittest.mock.patch.dict(sys.modules, {"libvirt": fake}):
+            try:
+                start.start(Conn(), dom, do_attach, lambda d: log.append(f"detach {d}"))
+            except RuntimeError as e:
+                log.append(str(e))
+        return log, dom.xml
+
+    def test_start(self):
+        old = ("<domain><name>Windows</name><devices><disk type='block' device='cdrom'><driver name='qemu' type='raw'/>"
+               "<source dev='/dev/sr0'/><target dev='sda' bus='sata'/></disk><interface type='bridge'>"
+               "<source bridge='default'/></interface></devices></domain>")
+        log, xml = self._start(old)
+        self.assertEqual(log, ["define", "attach /dev/sr0", "create", "detach /dev/sr0"])
+        self.assertIn('dev="/dev/loop240"', xml)
+        self.assertNotIn("sr0", xml)
+        self.assertIn('network="default"', xml)
+        self.assertEqual(self._start(xml)[0], ["attach /dev/sr0", "create", "detach /dev/sr0"])      # nothing to repair
+        # the drive is released when the VM does not start, and nothing is started without a disc
+        self.assertEqual(self._start(xml, create=RuntimeError("no memory"))[0],
+                         ["attach /dev/sr0", "create", "detach /dev/sr0", "no memory"])
+        self.assertEqual(self._start(xml, attach=RuntimeError("no disc"))[0], ["attach /dev/sr0", "no disc"])
+        plain = "<domain><name>x</name><devices><disk type='file' device='cdrom'><source file='/lsxve/iso/a.iso'/></disk></devices></domain>"
+        self.assertEqual(self._start(plain)[0], ["create"])
+
+    def test_loop_device(self):
+        import subprocess
+        import tempfile
+        from lsxve.host import optical
+        self.assertEqual([optical.loop_for(p) for p in ("/dev/sr0", "/dev/sr15", "/dev/sr16", "/dev/sda", "/a.iso", None)],
+                         ["/dev/loop240", "/dev/loop255", "/dev/sr16", "/dev/sda", "/a.iso", None])
+        self.assertEqual([optical.drive_for(p) for p in ("/dev/loop241", "/dev/loop256", "/dev/loop239", "/dev/loop0", None)],
+                         ["/dev/sr1", "/dev/loop256", "/dev/loop239", "/dev/loop0", None])
+        for bad in ("/dev/sda", "sr0", "/dev/sr0;x", "/dev/sr99", "/dev/loop240", None, 5):
+            with self.assertRaises(v.ValidationError):
+                optical.attach(bad)
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(optical, "SYS_BLOCK", Path(d)), \
+                unittest.mock.patch.object(optical.proc, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "no CD/DVD drive"):
+                optical.attach("/dev/sr0")
+            (Path(d) / "sr0").mkdir()
+            run.return_value = subprocess.CompletedProcess([], 1, "", "losetup: /dev/loop240: failed to set up loop device: No medium found")
+            with self.assertRaisesRegex(RuntimeError, "no disc"):
+                optical.attach("/dev/sr0")
+            run.return_value = subprocess.CompletedProcess([], 0, "", "")
+            self.assertEqual(optical.attach("/dev/sr0"), {"device": "/dev/loop240"})
+            self.assertEqual(run.call_args[0][0], ["/usr/sbin/losetup", "--read-only", "/dev/loop240", "/dev/sr0"])
+            run.reset_mock()
+            optical.detach("/dev/sr0")                                  # not attached: nothing to do
+            run.assert_not_called()
+            (Path(d) / "loop240" / "loop").mkdir(parents=True)
+            (Path(d) / "loop240" / "loop" / "backing_file").write_text("/dev/sr0\n")
+            optical.attach("/dev/sr0")                                  # another VM already reads it
+            run.assert_not_called()
+            optical.detach("/dev/sr0")
+            self.assertEqual(run.call_args[0][0], ["/usr/sbin/losetup", "--detach", "/dev/loop240"])
+
+
+class BootTitle(unittest.TestCase):
+    """The boot menu says LSX-VE after a kernel update too (kernel-install names new entries after Rocky Linux)."""
+
+    def test_titles(self):
+        import shutil
+        import subprocess
+        import tempfile
+        sh = shutil.which("sh")
+        if not sh:
+            self.skipTest("no POSIX shell")
+        with tempfile.TemporaryDirectory() as d:
+            e = Path(d) / "entries"
+            e.mkdir()
+            rel = Path(d) / "release"
+            rel.write_bytes(b'LSXVE_VERSION="1.6.1"\n')
+            tail = b"version 5.14.0\nlinux /vmlinuz\noptions root=UUID=1 quiet\n"
+            titles = {"new": b"Rocky Linux (5.14.0-741.37.1.el9_9.x86_64) 9.9 (Blue Onyx)",
+                      "old": b"LSX-VE 1.1.17 (5.14.0-741.22.1.el9_9.x86_64) 9.9 (Blue Onyx)",
+                      "rescue": b"LSX-VE 1.1.17 (0-rescue-9d40) 9.9 (Blue Onyx)",
+                      "other": b"Debian (6.1)"}
+            for n, x in titles.items():
+                (e / f"{n}.conf").write_bytes(b"title " + x + b"\n" + tail)
+            env = {**os.environ, "LSXVE_BLS_DIR": e.as_posix(), "LSXVE_RELEASE_FILE": rel.as_posix()}
+            for _ in range(2):                                          # the second run changes nothing
+                subprocess.run([sh, str(ROOT / "packaging" / "bin" / "lsxve-boot-title")], env=env, check=True)
+                got = {n: (e / f"{n}.conf").read_bytes().replace(b"\r", b"") for n in titles}
+                self.assertEqual(got["new"], b"title LSX-VE 1.6.1 (5.14.0-741.37.1.el9_9.x86_64) 9.9 (Blue Onyx)\n" + tail)
+                self.assertEqual(got["old"], b"title LSX-VE 1.6.1 (5.14.0-741.22.1.el9_9.x86_64) 9.9 (Blue Onyx)\n" + tail)
+                self.assertEqual(got["rescue"], b"title LSX-VE 1.6.1 (0-rescue-9d40) 9.9 (Blue Onyx)\n" + tail)
+                self.assertEqual(got["other"], b"title Debian (6.1)\n" + tail)
+
+    def test_installed(self):
+        inst = (ROOT / "packaging" / "install-lsxve.sh").read_text(encoding="utf-8")
+        self.assertIn("/usr/lib/kernel/install.d/95-lsxve-title.install", inst)
+        self.assertLess(inst.index("> /etc/lsxve-release"), inst.index("/usr/libexec/lsxve/lsxve-boot-title ||"))
+        for f in ("bin/lsxve-boot-title", "grub/95-lsxve-title.install"):
+            self.assertNotIn(b"\r", (ROOT / "packaging" / f).read_bytes())
 
 
 class RequiredTools(unittest.TestCase):

@@ -37,6 +37,7 @@ DEFINITIONS = {
     "hypervisor": "Hypervisor service",
     "certificate": "Host certificate expiration",
     "maintenance": "Host in maintenance mode",
+    "backup": "Backup job failed",
 }
 DEFAULT_SETTINGS = {
     "host_cpu": {"enabled": True, "warning": 80, "critical": 90, "minutes": 5},
@@ -45,6 +46,7 @@ DEFAULT_SETTINGS = {
     "vm_cpu": {"enabled": True, "warning": 75, "critical": 90, "minutes": 5},
     "uplink": {"enabled": True},
     "certificate": {"enabled": True, "warning_days": 30},
+    "backup": {"enabled": True},
 }
 
 
@@ -287,6 +289,10 @@ class AlarmManager:
                     hit("certificate", "host", "critical", "The host certificate has expired")
                 elif days < st["certificate"]["warning_days"]:
                     hit("certificate", "host", "warning", f"The host certificate expires in {days:.0f} days")
+        # backup jobs: the alarm stays until the next run succeeds
+        if st["backup"]["enabled"]:
+            for j in self.ctx.db.all("SELECT name, last_message FROM backup_jobs WHERE enabled=1 AND last_state='error'"):
+                hit("backup", j["name"], "warning", f"Backup job {j['name']}: {j['last_message']}")
         if self.ctx.maintenance().get("enabled"):
             hit("maintenance", "host", "info", "The host is in maintenance mode: VMs cannot be powered on")
         self._apply(found, now)

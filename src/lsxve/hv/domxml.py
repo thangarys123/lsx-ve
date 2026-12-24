@@ -10,7 +10,9 @@ import os
 import secrets
 import string
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
+
+from ..host import optical
 
 NS = "https://lsx-ve.org/xmlns/vm/1.0"
 AS_NS = "https://lsx-ve.org/xmlns/autostart/1.0"   # per-VM autostart settings (own element: setMetadata)
@@ -78,7 +80,9 @@ def build_disk(path: str, block: bool, fmt: str, target: str, bus: str, boot: Op
 
 
 def _cd_source(path: str) -> ET.Element:
-    """An ISO file, or a physical drive of the host (/dev/srN, passed through as a block device)."""
+    """An ISO file, or a physical drive of the host (/dev/srN, given to the VM as its loop device: QEMU of
+    Enterprise Linux has no host_cdrom driver, see lsxve.host.optical)."""
+    path = optical.loop_for(path)
     return ET.Element("source", {"dev": path} if path.startswith("/dev/") else {"file": path})
 
 
@@ -99,8 +103,49 @@ def cdrom_elements(root: ET.Element) -> List[ET.Element]:
 
 
 def cdrom_source(disk: Optional[ET.Element]) -> Optional[str]:
+    """The media path; a host drive as /dev/srN."""
     src = disk.find("source") if disk is not None else None
-    return (src.get("file") or src.get("dev") or None) if src is not None else None
+    return optical.drive_for(src.get("file") or src.get("dev") or None) if src is not None else None
+
+
+def is_host_drive(path: str) -> bool:
+    return optical.loop_for(path) != path
+
+
+def host_drives(root: ET.Element) -> List[str]:
+    """Host CD/DVD drives (/dev/srN) in the VM's CD/DVD drives."""
+    out: List[str] = []
+    for d in cdrom_elements(root):
+        p = cdrom_source(d)
+        if p and is_host_drive(p) and p not in out:
+            out.append(p)
+    return out
+
+
+def repair_saved(root: ET.Element, networks: Dict[str, Optional[str]], is_device: Callable[[str], bool]) -> List[str]:
+    """Correct, in place, what older versions saved in a form that cannot start. Returns the changes.
+
+    * a host drive given directly as /dev/srN (up to 1.6.0);
+    * an adapter on "bridge X" where X is a virtual network: up to 1.6.0 editing an adapter of a running VM
+      saved it so. Only when no device X exists and X is not just the (still missing) bridge of that network."""
+    notes = []
+    for d in cdrom_elements(root):
+        src = d.find("source")
+        dev = src.get("dev") if src is not None else None
+        if dev and is_host_drive(dev):
+            src.set("dev", optical.loop_for(dev))
+            notes.append(f"CD/DVD drive reads {dev} through {optical.loop_for(dev)}")
+    for i in root.findall("devices/interface"):
+        src = i.find("source")
+        br = src.get("bridge") if i.get("type") == "bridge" and src is not None else None
+        if br and not src.get("network") and br in networks and networks[br] != br and not is_device(br):
+            i.set("type", "network")
+            src.attrib.clear()
+            src.set("network", br)
+            mac = i.find("mac")
+            notes.append(f"network adapter {mac.get('address') if mac is not None else ''} connected to the virtual "
+                         f"network {br}")
+    return notes
 
 
 def interface_elements(root: ET.Element, mac: str) -> List[ET.Element]:
@@ -114,7 +159,7 @@ def nic_with_changes(iface: ET.Element, kind: Optional[str] = None, source: Opti
     compares on a running VM (model, PCI address, alias, target vnetN, resolved bridge) stays as it is,
     so a live update only changes what was asked for - e.g. unplugging the virtual cable."""
     i = ET.fromstring(tostring(iface))
-    if kind and source and (kind != i.get("type") or _nic_source(i) != source):
+    if kind and source and (kind != _nic_kind(i) or _nic_source(i) != source):
         i.set("type", kind)
         for el in i.findall("source"):
             i.remove(el)
@@ -135,6 +180,13 @@ def nic_with_changes(iface: ET.Element, kind: Optional[str] = None, source: Opti
             for el in i.findall(tag):
                 i.remove(el)
     return i
+
+
+def _nic_kind(i: ET.Element) -> Optional[str]:
+    """"network" or "bridge" as configured. A running VM on a bridged virtual network is reported by libvirt as
+    <interface type="bridge"> with <source network="default" bridge="br0"/>: that is still the network."""
+    s = i.find("source")
+    return "network" if s is not None and s.get("network") else i.get("type")
 
 
 def _nic_source(i: ET.Element) -> Optional[str]:
@@ -832,7 +884,7 @@ def parse_domain(xml: str) -> dict:
         src = d.find("source")
         path = None
         if src is not None:
-            path = src.get("file") or src.get("dev") or src.get("volume")
+            path = cdrom_source(d) if dev == "cdrom" else src.get("file") or src.get("dev") or src.get("volume")
         tgt = d.find("target")
         drv = d.find("driver")
         b = d.find("boot")
@@ -854,7 +906,7 @@ def parse_domain(xml: str) -> dict:
         link = i.find("link")
         if b is not None:
             boot.append((int(b.get("order")), "network"))
-        nics.append({"type": i.get("type"), "mac": mac.get("address") if mac is not None else None,
+        nics.append({"type": _nic_kind(i), "mac": mac.get("address") if mac is not None else None,
                      "source": (src.get("network") or src.get("bridge")) if src is not None else None,
                      "model": model.get("type") if model is not None else None,
                      "device": tgt.get("dev") if tgt is not None else None,

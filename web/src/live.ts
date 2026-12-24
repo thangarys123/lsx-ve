@@ -67,12 +67,13 @@ class LiveStore {
   tasks: Task[] = [];
   vmVersion = 0; // bumps when any VM changes state / config
   ctVersion = 0; // bumps when any container changes
+  backupVersion = 0; // bumps when a backup, a restore or a backup job changes something
   private listeners = new Set<Listener>();
   private handlers = new Set<Handler>();
   private ws: WebSocket | null = null;
   private retry = 1000;
   private stopped = true;
-  private snapshot = { connected: false, samples: this.samples, vmStats: this.vmStats, tasks: this.tasks, vmVersion: 0, ctVersion: 0 };
+  private snapshot = { connected: false, samples: this.samples, vmStats: this.vmStats, tasks: this.tasks, vmVersion: 0, ctVersion: 0, backupVersion: 0 };
 
   start() {
     if (!this.stopped) return;
@@ -127,10 +128,13 @@ class LiveStore {
       this.tasks = [data, ...others].sort((a, b) => b.created - a.created).slice(0, 200);
       if (data.state === "success" && data.kind.startsWith("vm.")) this.vmVersion++;
       if ((data.state === "success" || data.state === "error") && /^(ct|docker)\./.test(data.kind)) this.ctVersion++;
+      if (/\.(backup|restore)$/.test(data.kind) && (data.state === "running" ? data.progress === 0 : data.state !== "queued")) this.backupVersion++;
     } else if (type === "vm") {
       this.vmVersion++;
     } else if (type === "ct") {
       this.ctVersion++;
+    } else if (type === "backup") {
+      this.backupVersion++;
     } else if (type === "session_expired") {
       this.stop();
     }
@@ -138,7 +142,7 @@ class LiveStore {
     this.emit();
   }
   private emit() {
-    this.snapshot = { connected: this.connected, samples: this.samples, vmStats: this.vmStats, tasks: this.tasks, vmVersion: this.vmVersion, ctVersion: this.ctVersion };
+    this.snapshot = { connected: this.connected, samples: this.samples, vmStats: this.vmStats, tasks: this.tasks, vmVersion: this.vmVersion, ctVersion: this.ctVersion, backupVersion: this.backupVersion };
     this.listeners.forEach((l) => l());
   }
   subscribe = (l: Listener) => {

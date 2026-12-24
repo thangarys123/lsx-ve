@@ -8,6 +8,7 @@ import { useLive } from "../live";
 import { useSession } from "../session";
 import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, NameField, Panel, Pill, Tabs, useAction, useAsync } from "../ui";
 import { bytes, cls, mib, ts } from "../util";
+import { GuestBackups } from "./Backup";
 
 const CT_LABEL: Record<string, string> = {
   running: "Running", stopped: "Stopped", frozen: "Frozen", starting: "Starting", stopping: "Stopping", unknown: "Unknown",
@@ -374,7 +375,7 @@ export function ContainerDetail() {
           <div className="stat"><div className="label">CPU</div><div className="value" style={{ fontSize: 18 }}>{ct.cpus || "host"}</div><div className="hint">{ct.cpus ? "CPU limit" : "no limit"}</div></div>
         </div>
       </div>
-      <Tabs tabs={[["summary", "Summary"], ["snapshots", `Snapshots (${ct.snapshot_list.length})`], ...(can("ct.manage") ? [["config", "Configuration"] as [string, string]] : [])]} value={tab} onChange={setTab} />
+      <Tabs tabs={[["summary", "Summary"], ["snapshots", `Snapshots (${ct.snapshot_list.length})`], ["backups", "Backups"], ...(can("ct.manage") ? [["config", "Configuration"] as [string, string]] : [])]} value={tab} onChange={setTab} />
       {tab === "summary" && (
         <div className="grid c2">
           <Panel title="General" icon="info">
@@ -408,6 +409,7 @@ export function ContainerDetail() {
         </div>
       )}
       {tab === "snapshots" && <CtSnapshots ct={ct} onChanged={reload} />}
+      {tab === "backups" && <GuestBackups type="ct" id={ct.name} name={ct.name} />}
       {tab === "config" && can("ct.manage") && <CtConfig ct={ct} onSaved={reload} />}
       {dlg === "clone" && <CloneCt ct={ct} onClose={() => setDlg(null)} />}
       {dlg === "delete" && <DeleteCt ct={ct} onClose={() => setDlg(null)} after={() => nav("/containers")} />}

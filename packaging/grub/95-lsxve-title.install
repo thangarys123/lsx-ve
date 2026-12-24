@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# kernel-install plugin: runs after 20-grub.install and 51-dracut-rescue.install wrote the menu entry.
+[ "$1" = add ] && [ -x /usr/libexec/lsxve/lsxve-boot-title ] && /usr/libexec/lsxve/lsxve-boot-title
+exit 0

@@ -22,10 +22,11 @@ import time
 import traceback
 
 from .. import __version__
+from ..backup import jobs as backup
 from ..common import config, log, proc
 from ..common.validate import ValidationError
 from ..ct import docker, lxc
-from ..host import hostcfg, mgmtbridge, migstate, ops, rpms, updater, vbios, vmio, vswitch
+from ..host import hostcfg, mgmtbridge, migstate, ops, optical, rpms, updater, vbios, vmio, vswitch
 
 LOG = log.setup("lsxve.agent")
 
@@ -56,6 +57,8 @@ OPS = {
     "storage.create_datastore": ops.create_datastore,
     "storage.lvm": ops.lvm_report,
     "storage.mounts": ops.mounts,
+    "storage.optical_attach": optical.attach,
+    "storage.optical_detach": optical.detach,
     "network.bridge_status": mgmtbridge.status,
     "network.bridge_retry": mgmtbridge.retry,
     "network.vswitch_backing_create": vswitch.ensure_backing,
@@ -69,6 +72,11 @@ OPS = {
     "migration.read_state": migstate.read_state,
     "migration.write_state": migstate.write_state,
     "migration.remove_state": migstate.remove_state,
+    "backup.start_disks": backup.start_disks,
+    "backup.start_ct": backup.start_ct,
+    "backup.restore_ct": backup.restore_ct,
+    "backup.poll": backup.poll,
+    "backup.cancel": backup.cancel,
     "vbios.store": vbios.store,
     "vbios.delete": vbios.delete,
     "host.get_syslog": hostcfg.get_syslog,
@@ -125,9 +133,10 @@ READ_ONLY = {"ping", "network.bridge_status", "ct.status", "ct.list", "ct.get", 
              "vmio.read_ovf", "vmio.image_info", "host.get_syslog", "host.get_snmp", "host.get_power_policy",
              "host.get_lockdown", "host.support_info", "host.rpm_status", "host.rpm_progress",
              "docker.status", "docker.list", "docker.get", "docker.logs", "docker.progress", "docker.images",
-             "docker.volumes", "docker.console_resize", "docker.console_close"}
+             "docker.volumes", "docker.console_resize", "docker.console_close", "backup.poll"}
 # long-running file work on unique (O_EXCL) paths: logged, but not serialised behind host changes
-CONCURRENT = {"vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle",
+CONCURRENT = {"backup.start_disks", "backup.start_ct", "backup.restore_ct", "backup.cancel",   # the API runs one task per guest
+              "vmio.extract_ova", "vmio.convert", "vmio.pack_ova", "vmio.cleanup", "host.support_bundle",
               "host.rpm_upgrade",   # dnf has its own lock; a long download must not block every other host operation
               "docker.image_pull", "docker.image_delete", "docker.image_prune", "docker.volume_delete"}   # Podman locks these itself
 # container operations run concurrently with each other (per-container work, possibly long downloads),
@@ -143,6 +152,7 @@ def _ct_lock(name) -> threading.Lock:
 # operations that change state are logged at info level with their (non-secret) args
 _SECRET_ARGS = {"password", "root_password", "community", "data_b64", "auth_password", "priv_password",
                 "chap_password", "smtp_password",   # data_b64: a VBIOS file, kept out of the log
+                "secret", "blobs",                  # access to a backup server; definition and firmware state of a VM
                 "command", "env"}   # command and environment of Docker containers: often hold passwords
 _lock = threading.Lock()  # serialise mutating operations
 

@@ -31,11 +31,13 @@ REQUIRED: Dict[str, str] = {
     "mktemp": "lxc-download template",
     # virtualization
     "qemu-img": "disk create/resize/convert, VM import, OVA export",
+    "qemu-nbd": "backup of powered-off VMs, restore of VMs",
     "swtpm": "vTPM",
     "virt-host-validate": "hardware virtualization check",
     "dnsmasq": "libvirt NAT/isolated networks",
     # storage
     "lsblk": "disk inventory", "blkid": "disk inventory", "findmnt": "mount inventory",
+    "losetup": "host CD/DVD drive as VM media",
     "parted": "disk formatting", "partprobe": "disk formatting", "sfdisk": "disk formatting",
     "e2fsck": "container disk grow", "resize2fs": "container disk grow",
     "wipefs": "disk formatting", "mkfs.xfs": "disk formatting", "mkfs.ext4": "disk formatting",

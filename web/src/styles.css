@@ -188,7 +188,7 @@ table.dt .empty { text-align: center; color: var(--muted); padding: 22px; }
 .field .err { font-size: 11.5px; color: #ff9b94; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 140px; }
-input[type=text], input[type=password], input[type=number], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=search], input[type=time], select, textarea {
   background: #0c1523; border: 1px solid var(--border-2); color: var(--text); border-radius: var(--radius); padding: 0 8px; height: 30px; font: inherit; width: 100%; }
 textarea { height: auto; padding: 6px 8px; min-height: 80px; resize: vertical; font-family: var(--mono); font-size: 12px; }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -540,3 +540,7 @@ body.resizing-y, body.resizing-y * { cursor: row-resize !important; user-select:
   .hwr-h { grid-template-columns: 24px 1fr; }
   .hwr-main, .hwr-right { grid-column: 2; justify-content: flex-start; }
 }
+
+/* machines of a backup job */
+.picklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; max-height: 190px; overflow: auto; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.picklist .check { min-width: 0; overflow-wrap: anywhere; }

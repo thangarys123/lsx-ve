@@ -215,6 +215,7 @@ export function AlarmsTab() {
         {def("host_memory", "Host memory usage", <>{num("host_memory", "warning", "Warning above")}{num("host_memory", "critical", "Critical above")}</>)}
         {def("datastore_usage", "Datastore usage on disk", <>{num("datastore_usage", "warning", "Warning above")}{num("datastore_usage", "critical", "Critical above")}</>)}
         {def("vm_cpu", "Virtual machine CPU usage", <>{num("vm_cpu", "warning", "Warning above")}{num("vm_cpu", "critical", "Critical above")}{num("vm_cpu", "minutes", "Sustained for", "min", 60)}</>)}
+        {def("backup", "Backup job failed", <div className="small muted">Stays until the next run of the job succeeds.</div>)}
         {def("uplink", "Network uplink connectivity", <div className="small muted">Critical when all uplinks of a virtual switch are down, warning when redundancy is lost.</div>)}
         {def("certificate", "Host certificate expiration", <>{num("certificate", "warning_days", "Warn days before expiry", "days", 365)}</>)}
       </div>

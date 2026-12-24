@@ -15,7 +15,8 @@ import time
 import xml.etree.ElementTree as ET
 
 from ..common import config, log
-from . import domxml
+from ..host import optical
+from . import domxml, start as vmstart
 
 LOG = log.get("lsxve.autostart")
 DEFAULTS = {"enabled": True, "start_delay": 30, "stop_delay": 120, "stop_action": "shutdown",
@@ -91,7 +92,7 @@ def start(conn) -> int:
             continue
         try:
             LOG.info("autostart %s (order %s)", d.name(), eff["order"] or "any")
-            d.create()
+            vmstart.start(conn, d, optical.attach, optical.detach)
         except Exception as e:  # noqa: BLE001
             LOG.error("autostart of %s failed: %s", d.name(), e)
             continue

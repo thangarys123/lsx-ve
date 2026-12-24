@@ -15,7 +15,7 @@ from typing import Callable, Dict, List, Optional
 
 from ..common import log
 from ..common.validate import file_slug
-from . import domxml
+from . import domxml, start as vmstart
 
 LOG = log.get("lsxve.hv")
 
@@ -55,6 +55,8 @@ class Hypervisor:
     def __init__(self, uri: str, on_domain_event: Optional[Callable[[dict], None]] = None):
         self.uri = uri
         self.on_domain_event = on_domain_event
+        # (op, drive) -> run storage.optical_attach / _detach in lsxve-agent; set by api.app
+        self.optical: Callable[[str, str], object] = lambda op, drive: None
         self._conn = None
         self._lock = threading.RLock()
         self._event_thread = None
@@ -565,10 +567,35 @@ class Hypervisor:
             self.set_autostart(dom.UUIDString(), True)
         if spec.get("power_on"):
             progress(90, "Powering on")
-            dom.create()
+            self._start(dom)
         return {"uuid": dom.UUIDString(), "name": dom.name(), "message": f"Virtual machine {dom.name()} created"}
 
     # -- power ----------------------------------------------------------
+    def _attach_drive(self, drive: str) -> None:
+        try:
+            self.optical("attach", drive)
+        except Exception as e:  # noqa: BLE001 - AgentError: no disc in the drive, drive gone, agent not running
+            raise Conflict(str(e))
+
+    def _detach_drive(self, drive: str) -> None:
+        self.optical("detach", drive)
+
+    def _start(self, dom) -> None:
+        vmstart.start(self.conn(), dom, self._attach_drive, self._detach_drive)
+
+    def repair_saved_vms(self) -> List[str]:
+        """Once at start-up: correct VMs saved in a form that cannot start. Returns one line per VM."""
+        c = self.conn()
+        out = []
+        for d in c.listAllDomains(libvirt.VIR_CONNECT_LIST_DOMAINS_PERSISTENT):
+            try:
+                notes = vmstart.repair(c, d)
+                if notes:
+                    out.append(f"{d.name()}: {'; '.join(notes)}")
+            except libvirt.libvirtError as e:
+                LOG.warning("checking the saved settings of a VM failed: %s", e)
+        return out
+
     def power(self, uuid: str, action: str) -> str:
         dom = self._dom(uuid)
         state = self._state(dom)
@@ -578,7 +605,7 @@ class Hypervisor:
             if state == "paused":
                 dom.resume()
             elif state in ("shutoff", "crashed"):
-                dom.create()
+                self._start(dom)
             elif state == "suspended":
                 dom.pMWakeup(0)
             else:
@@ -719,6 +746,9 @@ class Hypervisor:
             return None
         tgt = el.find("target").get("dev")
         force = getattr(libvirt, "VIR_DOMAIN_DEVICE_MODIFY_FORCE", 4)
+        drive = path if live_el is not None and path and domxml.is_host_drive(path) else None
+        if drive:
+            self._attach_drive(drive)
         try:
             if live_el is not None:
                 dom.updateDeviceFlags(domxml.tostring(domxml.cdrom_with_media(live_el, path)),
@@ -728,6 +758,12 @@ class Hypervisor:
                                       libvirt.VIR_DOMAIN_AFFECT_CONFIG)
         except libvirt.libvirtError as e:
             raise HypervisorError(f"Could not change the media of CD/DVD drive {tgt}: {e.get_error_message()}")
+        finally:
+            if drive:       # the running VM keeps it open; released when it ejects the disc or powers off
+                try:
+                    self._detach_drive(drive)
+                except Exception as e:  # noqa: BLE001
+                    LOG.warning("releasing %s failed: %s", drive, e)
         if running:
             now = domxml.cdrom_source(pick(self._xml(dom)))
             if (now or None) != (path or None):
@@ -1340,7 +1376,7 @@ class Hypervisor:
                     pass
             raise
         if power_on and not as_template:
-            dom.create()
+            self._start(dom)
         return {"uuid": dom.UUIDString(), "name": new_name,
                 "message": f"{'Template' if as_template else 'Clone'} {new_name} created"}
 

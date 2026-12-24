@@ -8,12 +8,13 @@ import { EventRec, useLive } from "../live";
 import { useSession } from "../session";
 import { Btn, Confirm, DataTable, Dropdown, ErrorBox, Field, Loading, Modal, NameField, Panel, Tabs, useAction, useAsync, VmState } from "../ui";
 import { bps, bytes, mib, OS_LABEL, pct, ts } from "../util";
+import { GuestBackups } from "./Backup";
 import { CloneDialog, DeleteDialog, openConsole, useVmActions } from "./vmActions";
 
 type Hist = { t: number; cpu: number; mem: number | null; rx: number; tx: number; rd: number; wr: number };
 
 const TABS: [string, string][] = [["summary", "Summary"], ["monitor", "Monitor"], ["configure", "Configure"],
-  ["datastores", "Datastores"], ["networks", "Networks"], ["snapshots", "Snapshots"]];
+  ["datastores", "Datastores"], ["networks", "Networks"], ["snapshots", "Snapshots"], ["backups", "Backups"]];
 
 export function VMDetail() {
   const { uuid = "" } = useParams();
@@ -51,6 +52,7 @@ export function VMDetail() {
       {tab === "datastores" && <VmDatastores vm={vm} />}
       {tab === "networks" && <VmNetworks vm={vm} />}
       {tab === "snapshots" && <Snapshots vm={vm} onChanged={reload} onTake={() => setDlg("snapshot")} />}
+      {tab === "backups" && <GuestBackups type="vm" id={vm.uuid} name={vm.name} />}
 
       {edit && <EditVM vm={vm} onClose={closeEdit} />}
       {(dlg === "clone" || dlg === "template" || dlg === "deploy") && <CloneDialog vm={vm} mode={dlg} onClose={() => setDlg(null)} />}
@@ -798,7 +800,7 @@ function EditVM({ vm, onClose }: { vm: any; onClose: () => void }) {
             </select>}
             right={<label className="check"><input type="checkbox" checked={!!cdrom} disabled={vm.hardware.cdroms.length === 0 || (!cdrom && isos.length === 0)}
               onChange={(e) => setCdrom(e.target.checked ? (isos[0]?.name ?? "") : "")} /> Connected</label>}>
-            <div className="small muted">{cdrom.startsWith("host:") ? "Physical drive of the host: the VM reads the disc that is in it; change discs on the host." : "Pick an ISO file from the ISO library, or a CD/DVD drive of the host. Empty ejects the disc."}</div>
+            <div className="small muted">{cdrom.startsWith("host:") ? "Physical drive of the host: the VM reads the disc that is in it. The tray stays locked while the VM uses the disc: set the drive to Empty to change it." : "Pick an ISO file from the ISO library, or a CD/DVD drive of the host. Empty ejects the disc."}</div>
           </EsRow>
 
           <EsRow id="video" open={isOpen("video")} onToggle={tgl} label="Video card" icon="monitor"

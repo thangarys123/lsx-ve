@@ -89,6 +89,32 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     last_used REAL,
     ip TEXT NOT NULL DEFAULT ''
 );
+-- LSX-BS backup servers (LBTP connection: access token, pinned certificate) and backup jobs
+CREATE TABLE IF NOT EXISTS backup_servers (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    address TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    token TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    datastore TEXT NOT NULL,
+    created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS backup_jobs (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    server_id INTEGER NOT NULL REFERENCES backup_servers(id),
+    schedule TEXT NOT NULL,
+    selection TEXT NOT NULL,
+    options TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created REAL NOT NULL,
+    next_run REAL,
+    last_run REAL,
+    last_state TEXT NOT NULL DEFAULT '',
+    last_message TEXT NOT NULL DEFAULT ''
+);
 """
 
 PERMISSIONS = {
@@ -98,15 +124,15 @@ PERMISSIONS = {
     "vm.view": "View virtual machines",
     "vm.power": "Power operations on virtual machines",
     "vm.console": "Open virtual machine consoles",
-    "vm.snapshot": "Create, revert and delete snapshots",
+    "vm.snapshot": "Create, revert and delete snapshots, back up virtual machines",
     "vm.manage": "Create, edit, clone, delete virtual machines and templates",
     "ct.view": "View LXC and Docker containers",
     "ct.power": "Start, stop, restart, freeze and resume containers",
     "ct.console": "Open container consoles, read the logs of Docker containers",
-    "ct.snapshot": "Create, restore and delete container snapshots",
+    "ct.snapshot": "Create, restore and delete container snapshots, back up containers",
     "ct.manage": "Create, edit, clone and delete containers, manage Docker images and volumes",
     "storage.view": "View storage",
-    "storage.manage": "Manage datastores, volumes and ISO images",
+    "storage.manage": "Manage datastores, volumes, ISO images, backup servers and backup jobs",
     "storage.format": "Format physical disks (destructive)",
     "network.view": "View networking",
     "network.manage": "Change host and virtual networking",

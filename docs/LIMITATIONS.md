@@ -43,7 +43,8 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
   the VM's only display are not handled. A custom VBIOS file is only checked for the option ROM format,
   not whether it really works on the card: use a ROM of the same card model. USB devices are matched by vendor:product ID;
   of two identical devices the host passes the first one it finds.
-* A host CD/DVD drive (`/dev/srN`) is given to one VM at a time; the disc is changed on the host.
+* A host CD/DVD drive (`/dev/srN`) is given to one VM at a time, read-only. A VM does not power on while the chosen
+  drive has no disc; to change the disc, set the VM's drive to *Empty*, swap the disc and select the drive again.
 * VM sound plays only in the web console (QEMU's VNC audio over a second console connection, 16-bit
   stereo 44.1 kHz, about 50-100 ms behind the picture); nothing is played on the host and there is no
   microphone input. Not tested against the host's QEMU yet, only against a protocol test double.
@@ -133,6 +134,17 @@ Expect first-boot issues to show up in Anaconda's `%pre`/`%post` steps or in SEL
 * Containers with the restart policy *Always* or *Always, unless stopped* are started by Podman when the host starts,
   also when the host is in maintenance mode.
 * The Management Console does not show Docker containers yet. No charts, snapshots, clones or migration.
+
+## Backup
+
+* Not tested on a real host yet: the transfer is tested against a real LSX-BS server, with stand-ins for libvirt, QEMU and LXC.
+* Every run reads the whole disk (only new chunks are sent): there is no change tracking (dirty bitmaps) between runs.
+* No encryption of the backups on the server, and no restore of single files from a VM backup.
+* Not included: Docker containers and their volumes, snapshots of a VM, bind mounts of a container.
+* A VM with a disk outside of a datastore or shared with other VMs is refused.
+* Without the QEMU guest agent a running VM is backed up as after a power failure.
+* A frozen container answers nothing while its files are read. That can take minutes for large containers.
+* The Management Console does not show backups yet.
 
 ## Storage
 

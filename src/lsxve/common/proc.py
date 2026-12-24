@@ -21,7 +21,7 @@ ALLOWED = {
     "/usr/bin/firewall-cmd", "/usr/bin/lsblk", "/usr/bin/findmnt", "/usr/sbin/smartctl",
     "/usr/sbin/wipefs", "/usr/sbin/parted", "/usr/sbin/mkfs.xfs", "/usr/sbin/mkfs.ext4",
     "/usr/sbin/pvcreate", "/usr/sbin/vgcreate", "/usr/sbin/vgs", "/usr/sbin/pvs", "/usr/sbin/lvs",
-    "/usr/bin/mount", "/usr/bin/umount", "/usr/sbin/blkid", "/usr/bin/journalctl",
+    "/usr/bin/mount", "/usr/bin/umount", "/usr/sbin/losetup", "/usr/sbin/blkid", "/usr/bin/journalctl",
     "/usr/sbin/chpasswd", "/usr/bin/udevadm", "/usr/sbin/partprobe", "/usr/bin/chronyc",
     "/usr/sbin/ip", "/usr/bin/ip", "/usr/sbin/dmidecode", "/usr/bin/openssl", "/usr/bin/virt-host-validate",
     "/usr/sbin/restorecon", "/usr/sbin/semanage", "/usr/bin/sync", "/usr/sbin/modprobe",

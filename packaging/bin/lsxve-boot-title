@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Product name in the boot menu: "Rocky Linux (5.14...) 9.9 (Blue Onyx)" -> "LSX-VE 1.6.1 (5.14...) 9.9 (Blue Onyx)".
+# Every kernel update writes a new menu entry named after /etc/os-release. Run by install-lsxve.sh (also
+# brings the version up to date) and by kernel-install after each kernel (95-lsxve-title.install).
+# The default entry is chosen by file name, not by title, so renaming does not change what boots.
+DIR="${LSXVE_BLS_DIR:-/boot/loader/entries}"
+VERSION="$(sed -n 's/^LSXVE_VERSION="\([0-9A-Za-z.+-]*\)".*/\1/p' "${LSXVE_RELEASE_FILE:-/etc/lsxve-release}" 2>/dev/null)"
+NAME="LSX-VE${VERSION:+ $VERSION}"
+for f in "$DIR"/*.conf; do
+    [ -f "$f" ] || continue
+    grep -qE '^title (Rocky Linux|LSX-VE)[^(]*\(' "$f" || continue
+    grep -qF "title $NAME (" "$f" || sed -i -E "s/^title (Rocky Linux|LSX-VE)[^(]*\(/title $NAME (/" "$f"
+done
+exit 0

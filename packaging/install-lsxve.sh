@@ -32,6 +32,7 @@ echo "$VERSION" > /usr/share/lsxve/VERSION
 
 for b in api agent init dcui vm-autostart; do install -m 0755 "$PK/bin/lsxve-$b" /usr/libexec/lsxve/lsxve-$b; done
 install -m 0755 "$PK/bin/lsxve-admin" /usr/sbin/lsxve-admin
+install -m 0755 "$PK/bin/lsxve-boot-title" /usr/libexec/lsxve/lsxve-boot-title
 
 install -m 0644 "$PK"/systemd/*.service "$PK"/systemd/*.timer /usr/lib/systemd/system/
 install -m 0644 "$PK/etc/lsxve.sysusers" /usr/lib/sysusers.d/lsxve.conf
@@ -105,6 +106,10 @@ if [ -d "$P/boot" ] && [ -d /etc/grub.d ]; then
         sed -i -e '/^GRUB_TIMEOUT_STYLE=/d' /etc/default/grub
         echo 'GRUB_TIMEOUT_STYLE=menu' >> /etc/default/grub
     fi
+    # LSX-VE instead of Rocky Linux in the menu: now, and after every kernel update
+    install -d -m 0755 /usr/lib/kernel/install.d
+    install -m 0755 "$PK/grub/95-lsxve-title.install" /usr/lib/kernel/install.d/95-lsxve-title.install
+    /usr/libexec/lsxve/lsxve-boot-title || log "warning: boot menu titles unchanged"
     grub2-editenv - unset menu_auto_hide 2>/dev/null || true
     if [ -f /boot/grub2/grub.cfg ] || [ -n "${LSXVE_OFFLINE:-}" ]; then
         grub2-mkconfig -o /boot/grub2/grub.cfg >/dev/null 2>&1 || log "warning: grub2-mkconfig failed (boot menu unchanged)"

@@ -31,6 +31,8 @@ for root in paths:
     rp = pathlib.Path(root)
     files = [rp] if rp.is_file() else [p for p in rp.rglob("*") if p.suffix == ".py" or (p.parent.name == "bin" and p.is_file())]
     for p in files:
+        if p.suffix != ".py" and not p.read_bytes().startswith(b"#!/usr/bin/python3"):
+            continue        # a shell script in packaging/bin
         for line, msg in check(p):
             print(f"{p}:{line}: {msg}")
             n += 1

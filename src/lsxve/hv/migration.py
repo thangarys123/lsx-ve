@@ -168,7 +168,7 @@ def rewrite_domain(root: ET.Element, plan: dict, lenient: bool = False) -> List[
             if path:
                 drv = d.find("driver")
                 d.insert(list(d).index(drv) + 1 if drv is not None else 0,
-                         ET.Element("source", {"dev": path} if path.startswith("/dev/") else {"file": path}))
+                         domxml._cd_source(path))
             elif tgt is not None:
                 tgt.attrib.pop("tray", None)
             continue

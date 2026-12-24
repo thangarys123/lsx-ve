@@ -37,6 +37,18 @@ commits or rolls back. The outcome is stored in `/var/lib/lsxve/management-bridg
 retried in a loop; `network.bridge_retry` retries on request). The API then makes the libvirt
 network `default` a `forward mode="bridge"` network on `br0`. LXC containers attach to `br0` directly.
 
+## Backups
+
+* `api/backups.py` decides what is backed up and talks to libvirt; `backup/jobs.py` in the agent checks the paths and
+  starts one worker process (`backup/worker.py`) per transfer. The worker sends the data straight to the backup server with
+  the LBTP client `backup/protocol.py`, the same file as in LSX-BS (its `docs/LBTP.md` describes the protocol).
+* **Running VM**: libvirt pull backup (`virDomainBackupBegin`). QEMU freezes a point in time of all disks and hands it out
+  over NBD on 127.0.0.1 while the VM goes on. Old content of blocks the VM overwrites meanwhile goes to a scratch file
+  next to the disk, which is deleted afterwards. With the QEMU guest agent the file systems are flushed first.
+* **Powered-off VM or template**: the images are read with `qemu-nbd` on a private Unix socket. Holes are not read.
+* **LXC container**: frozen (or shut down) while `tar` reads its files; it always goes on afterwards.
+* **Restore** writes new disks and defines the VM last. Replacing a VM keeps the old one until the new disks are complete.
+
 ## LXC containers
 
 * `ct/lxc.py` runs inside the agent. It calls only `lxc-create`, `lxc-destroy`, `lxc-info`,

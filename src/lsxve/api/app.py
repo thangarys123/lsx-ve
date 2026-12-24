@@ -16,7 +16,7 @@ from ..agent.client import AgentClient
 from ..common import config, db as dbm, log, security
 from ..host.metrics import HostSampler
 from ..hv import driver as hvdrv
-from . import (alarms, routes_admin, routes_ct, routes_docker, routes_host, routes_migration, routes_network, routes_security,
+from . import (alarms, backups, routes_admin, routes_backup, routes_ct, routes_docker, routes_host, routes_migration, routes_network, routes_security,
                routes_storage, routes_vm, tls)
 from .auth import AuthService
 from .context import Ctx
@@ -72,13 +72,15 @@ def build_ctx(cfg: dict) -> Ctx:
     def on_dom(ev: dict) -> None:
         bus.broadcast("vm", ev)
         name = ev["event"]
-        if name in ("defined", "agent"):
+        if name in ("defined", "agent") or ev["name"].startswith("restore-check-"):   # backups.py checks a definition
             return  # reconfigurations are logged by their tasks; guest agent changes only refresh clients
         bus.event(EVENT_SEVERITY.get(name, "info"), "vm", f"Virtual machine {ev['name']} {EVENT_TEXT.get(name, name)}",
                   ev["uuid"], ev["name"])
 
     hv = hvdrv.Hypervisor(cfg["libvirt_uri"], on_dom)
-    return Ctx(cfg=cfg, db=db, bus=bus, tasks=tasks, auth=auth, hv=hv, agent=AgentClient(),
+    agent = AgentClient()
+    hv.optical = lambda op, drive: agent.call(f"storage.optical_{op}", timeout=90, drive=drive)
+    return Ctx(cfg=cfg, db=db, bus=bus, tasks=tasks, auth=auth, hv=hv, agent=agent,
                sampler=HostSampler(cfg["metrics_history"]), router=Router())
 
 
@@ -116,6 +118,17 @@ async def alarm_loop(ctx: Ctx) -> None:
         except Exception:  # pragma: no cover
             LOG.exception("alarm evaluation failed")
         await asyncio.sleep(30)
+
+
+async def backup_loop(ctx: Ctx) -> None:
+    """Starts the backup jobs that are due."""
+    await asyncio.sleep(30)
+    while True:
+        try:
+            await ctx.run(ctx.backups.tick)
+        except Exception:  # pragma: no cover
+            LOG.exception("backup schedule failed")
+        await asyncio.sleep(15)
 
 
 async def update_loop(ctx: Ctx) -> None:
@@ -202,6 +215,9 @@ async def hypervisor_init(ctx: Ctx) -> None:
                 await ctx.run(ctx.hv.ensure_default_pool)
             await ctx.run(ctx.hv.ensure_iso_pool, str(config.ISO_DIR))
             asyncio.ensure_future(default_network_init(ctx))
+            for line in await ctx.run(ctx.hv.repair_saved_vms):
+                ctx.bus.event("info", "vm", f"Saved settings corrected - {line}")
+            await ctx.run(ctx.backups.recover)
             caps = await ctx.run(ctx.hv.capabilities)
             ctx.bus.event("info", "host", f"Hypervisor ready (libvirt {caps['libvirt_version']}, QEMU "
                                           f"{caps['qemu_version']}, {'KVM accelerated' if caps['accelerated'] else 'software emulation - KVM unavailable'})")
@@ -222,6 +238,7 @@ async def amain() -> None:
     ctx = build_ctx(cfg)
     bootstrap_admin(ctx.db)
     ctx.alarms = alarms.AlarmManager(ctx)
+    ctx.backups = backups.BackupManager(ctx)
     loop = asyncio.get_running_loop()
     ctx.bus.attach(loop)
 
@@ -233,6 +250,7 @@ async def amain() -> None:
     routes_host.register(ctx)
     routes_admin.register(ctx)
     routes_migration.register(ctx)     # before routes_vm: /vms/{uuid}/migration is more specific
+    routes_backup.register(ctx)        # /vms/{uuid}/backups likewise
     routes_vm.register(ctx)
     routes_ct.register(ctx)
     routes_docker.register(ctx)
@@ -256,7 +274,7 @@ async def amain() -> None:
     ctx.bus.event("info", "host", f"{PRODUCT} management services started")
     bg = [asyncio.ensure_future(metrics_loop(ctx)), asyncio.ensure_future(housekeeping(ctx)),
           asyncio.ensure_future(hypervisor_init(ctx)), asyncio.ensure_future(alarm_loop(ctx)),
-          asyncio.ensure_future(update_loop(ctx))]
+          asyncio.ensure_future(update_loop(ctx)), asyncio.ensure_future(backup_loop(ctx))]
 
     stop = asyncio.Event()
     for sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):

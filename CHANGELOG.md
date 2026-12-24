@@ -10,6 +10,37 @@ smoke test, the dev-mode web UI and the ISO structure check, **not** on a real i
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-24
+
+Update **1.6.1** (build 20261224-2059): backups of virtual machines and LXC containers to an LSX-VE Backup Server (LSX-BS); VMs with a host CD/DVD drive or an adapter saved as bridge "default" start again; the boot menu says LSX-VE after kernel updates.
+
+### Added
+- **Backup servers.** *Storage > Datastores > New datastore* has the type *Backup server (LSX-BS over LBTP)*: paste the
+  connection key of the backup server. Data travels with LBTP, the LSX Backup Transfer Protocol (TCP 8471, TLS, pinned
+  certificate); only chunks the server does not have are sent.
+- **Back up now** on the new tab *Backups* of every VM and LXC container. A running VM keeps running (libvirt pull backup,
+  file systems flushed with the guest agent); a container stands still, or is shut down, while its files are read.
+- **Backup jobs** (*Storage > Backup jobs*): schedule, all machines or selected ones, retention, read limit. A failed job
+  raises the alarm *Backup job failed*.
+- **Restore** as a new machine or in place of the existing one, to any datastore, with a network for each adapter
+  (*Storage > Backups*, or the tab *Backups* of the machine). Backups can be protected, annotated and deleted there.
+- API: `/api/v1/backup/...`, `/api/v1/vms/{uuid}/backups`, `/api/v1/containers/{name}/backups`.
+
+### Fixed
+- **VM does not start: "Driver 'host_cdrom' is not whitelisted".** A VM with a physical CD/DVD drive of the host could
+  never be powered on: the QEMU of Rocky Linux 9 lacks that driver. The VM now reads the disc through a read-only loop
+  device, attached at power on and released at power off. Without a disc the message says so.
+- **VM does not start: "Cannot get interface MTU on 'default'".** Changing a network adapter of a running VM (also just its
+  cable) saved the virtual network *default* as a host bridge of that name. The network is now recognised, and VMs that
+  were already saved this way are corrected when LSX-VE starts and before power on.
+- **Boot menu said *Rocky Linux* after a kernel update.** Every new kernel is now listed as LSX-VE, and the entries of
+  older kernels show the installed version.
+
+### Verified
+- Unit tests, and backup and restore against a real LSX-BS server over TLS with stand-ins for libvirt, QEMU and LXC; the
+  API smoke test; the web UI in dev mode. **Not verified** on a real host: no real VM or container has been backed up yet.
+- The three fixes: unit tests, and the libvirt 11.10, util-linux 2.37 and kernel 5.14 sources. **Not verified** on a real host.
+
 ## [1.6.0] - 2026-12-23
 
 Update **1.6.0** (build 20261223-0237): update channel Release or Beta on Manage > Update.

@@ -47,6 +47,7 @@ QEMU guest agent details, usage, VM hardware and related objects.*
 | LXC containers | System containers with LXC 4.0 (from EPEL 9): create from an image of images.linuxcontainers.org (downloaded by the host over HTTPS with certificate verification) or from a rootfs tarball in the ISO library. Unprivileged by default, CPU and memory limits, bridge networking (DHCP or static IPv4), root password, autostart, start/shut down/restart/freeze/stop, clone, snapshots, delete and a browser terminal console (xterm.js). |
 | Docker containers | Application containers from Docker Hub or any other registry, run by Podman (no Docker daemon): published ports, volumes and datastore directories, environment variables, CPU and memory limits, restart policy, log, shell, edit and image update with automatic return to the previous container on failure, image and volume management. |
 | Storage | Datastores (directory, NFS, LVM, iSCSI), a datastore browser with upload/download, **Import VM** (OVA, OVF, VMDK, VHD(X), VDI, qcow2, raw - converted to qcow2) and **Register VM** (use an existing qcow2/raw disk in place), an ISO library with streaming upload, physical disks with SMART, and guarded disk formatting (XFS/ext4/LVM) that requires the device name to be typed. Filesystem and LVM views. |
+| Backup | Backups of VMs (while they run) and LXC containers to an [LSX-VE Backup Server](https://github.com/thangarys123/lsx-bs) (LSX-BS), added as a datastore of the type *Backup server*. Deduplicated transfer over LBTP (TLS, pinned certificate), backup jobs with schedule and retention, restore as a new machine or in place of the old one. |
 | Networking | Physical adapters and host connections (edit IPv4/IPv6/MTU), plus bridges, VLANs and bonds. Every change runs inside a NetworkManager checkpoint and is rolled back automatically unless you confirm it. **Virtual switches and port groups with VLAN IDs** (802.1Q tagging on the switch uplink); bonds and custom MTUs are carried over to the management bridge. Virtual networks: NAT, routed, isolated, bridge. |
 | Admin tools | `htop`, `mc`, `nano`, `net-tools`, `nload` and `epel-release` are installed; `vim` is not. |
 | Host | Host name, DNS, NTP/time zone, SSH, root password, firewall, allow-listed services, certificate import/regeneration, users and roles (RBAC), reboot/shutdown. **Maintenance mode**, ordered VM **autostart/autostop** (order, delays, stop action), **remote syslog**, **SNMP v2c** agent, **power policy** (tuned), **lockdown mode** (normal/strict), account lockout policy, **support bundle** download. |
@@ -60,6 +61,7 @@ src/lsxve/          Python backend (stdlib + libvirt-python + dbus)
   agent/            privileged host agent (allow-listed operations)
   hv/               libvirt driver + domain/pool/network XML
   host/             hardware detection, metrics, root operations
+  backup/           backups to LSX-BS: LBTP client, NBD client, worker processes
   core/             boot-time host initialisation (lsxve-init)
   dcui/             local text console (lsxve-dcui, curses)
   common/           config, logging, validation, safe subprocess, DB
@@ -67,7 +69,8 @@ web/                React + TypeScript web console (Vite)
 packaging/          systemd units, sysusers/tmpfiles, polkit, firewalld, install script
 installer/          kickstarts (graphical ks.cfg.in, text ks-text.cfg.in), text installer (%pre), Anaconda drop-in + CSS
 build/              ISO build: build.py, repotool.py (RPM closure), fatimg.py
-tests/              smoke_api.py (live API), test_units.py, test_docker.py (with fake_podman.py), verify_iso.py
+tests/              smoke_api.py (live API), test_units.py, test_docker.py (with fake_podman.py),
+                    test_backup.py (with fake_nbd.py; needs ../lsx-ve-bs), verify_iso.py
 docs/               architecture, building, installation, security, QA, limitations
 ```
 
